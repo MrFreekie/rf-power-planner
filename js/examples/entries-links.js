@@ -1,7 +1,7 @@
 // EXAMPLES entries: point-to-point links, cascades, walls, raised stage, bands and equipment presets (FM deviation).
 import { applyFmPreset } from '../model/fm-presets.js';
 import { createChainItem, createReflector, createZone, createImdTransmitter, createPlatform, newId } from '../model/scene.js';
-import { omni, make, twoRay, sameStage, SAME_STAGE_WALK, ACROSS, outdoorIem } from './helpers.js';
+import { omni, make, twoRay, sameStage, ACROSS, outdoorIem } from './helpers.js';
 import { p2pScene } from './scenes-venue.js';
 import { OMNI_IMD, imdScene } from './scenes-imd.js';
 
@@ -197,19 +197,19 @@ export const LINKS_EXAMPLES = [
     id: 'band-vhf',
     title: 'Same stage at VHF (200 MHz)',
     note: 'Compare: the same 10 m link, with the same omni antennas and 5 m of RG58, at 200 MHz. Free-space loss is 38.5 dB (effective 39.0 dB with the floor bounce) and the cable costs only 1.2 dB, so the margin is 68.8 dB. Compare the UHF and 2.4 GHz versions of this stage.',
-    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 200)), walk: SAME_STAGE_WALK }),
+    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 200)) }),
   },
   {
     id: 'band-uhf',
     title: 'Same stage at UHF (600 MHz)',
     note: 'Compare: the same link at 600 MHz: free-space loss rises to 48.0 dB (effective 46.0 dB) and the cable costs 2.5 dB, so the margin is 60.5 dB. Doubling the frequency twice more would add another 12 dB of free-space loss, with antennas of equal gain.',
-    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 600)), walk: SAME_STAGE_WALK }),
+    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 600)) }),
   },
   {
     id: 'band-2g4',
     title: 'Same stage at 2.4 GHz',
     note: 'Compare: the same link at 2.4 GHz: free-space loss is 60.1 dB (effective 58.4 dB), 21.6 dB more than at 200 MHz, and the cable costs 6.6 dB, so the margin is 44.0 dB. The shorter wavelength also makes the multipath pattern finer as the mic moves, and the transmit power is 14 dBm in all three versions so only frequency differs; a UK audio PMSE 2.4 GHz system is limited to 10 mW EIRP (draft IR 2030), about 4 dB less.',
-    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 2400)), walk: SAME_STAGE_WALK }),
+    build: () => ({ scene: make('mic', (s, l) => sameStage(s, l, 2400)) }),
   },
   {
     id: 'wifi-busy-2g4',
@@ -226,7 +226,6 @@ export const LINKS_EXAMPLES = [
         s.environment.fadeMarginDb = 10;
         s.environment.interference = 'busy';
       }),
-      walk: { to: { x: 8, y: 12, z: 1.5 }, speedMps: 2, pingPong: true },
     }),
   },
   {

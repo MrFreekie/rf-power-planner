@@ -78,6 +78,8 @@ export function mountTimeline({ container, store }) {
     host.invalidate();
   });
   head.append(h2, rangeGroup, pauseBtn);
+  const onExample = () => { if (pausedAt == null) return; pausedAt = null; pauseBtn.textContent = 'Pause'; pauseBtn.setAttribute('aria-pressed', 'false'); host.invalidate(); }; // a new example starts live: its history begins now
+  document.addEventListener('rf-example-loaded', onExample);
   const canvas = document.createElement('canvas');
   canvas.className = 'timeline-canvas';
   canvas.tabIndex = 0;
@@ -271,5 +273,5 @@ export function mountTimeline({ container, store }) {
   const u1 = history.subscribe(() => { if (pausedAt == null) host.invalidate(); });
   const u2 = store.subscribe(() => host.invalidate());
   const u3 = squelch.subscribe(() => host.invalidate());
-  return { destroy() { u1(); u2(); u3(); host.destroy(); container.textContent = ''; } };
+  return { destroy() { document.removeEventListener('rf-example-loaded', onExample); u1(); u2(); u3(); host.destroy(); container.textContent = ''; } };
 }

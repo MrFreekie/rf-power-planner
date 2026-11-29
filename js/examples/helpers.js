@@ -42,8 +42,6 @@ export function sameStage(scene, link, freqMHz) {
   link.chain = [createChainItem('cable', { cableType: 'rg58', lengthM: 5 })];
 }
 
-export const SAME_STAGE_WALK = { to: { x: 1, y: 4, z: 1.5 }, speedMps: 0.8, pingPong: true };
-
 export const ACROSS = { to: { x: 0.5, y: 6.5, z: 1.75 }, speedMps: 0.8, pingPong: true };
 
 export function outdoorIem(scene, link) {
