@@ -29,3 +29,18 @@ test('watchForUpdate shows the button only when the published build is later', a
   await new Promise((r) => setTimeout(r, 10)); assert.equal(newer.hidden, false); newer.clicks[0](); assert.equal(reloaded, 1); s2();
   const local = mk(); watchForUpdate({ button: local, current: null, fetchFn: reply('x') })(); assert.equal(local.hidden, true);
 });
+
+test('the update button waits for the new offline worker to take over before reloading', async () => {
+  const { freshReload } = await import('../js/ui/buildStamp.js');
+  const listeners = {};
+  const reg = { installing: null, waiting: null, update: async () => { reg.installing = {}; setTimeout(() => listeners.controllerchange(), 5); } };
+  const sw = { getRegistration: async () => reg, addEventListener: (n, f) => { listeners[n] = f; } };
+  const order = [];
+  const p = freshReload({ sw, reload: () => order.push('reload'), waitMs: 1000 });
+  setTimeout(() => order.push('mid'), 1);
+  await p;
+  assert.deepEqual(order, ['mid', 'reload']);
+  let n = 0; await freshReload({ sw: { getRegistration: async () => ({ installing: null, waiting: null, update: async () => {} }), addEventListener() {} }, reload: () => n++ }); assert.equal(n, 1); // already up to date: reload at once
+  let m = 0; await freshReload({ sw: null, reload: () => m++ }); assert.equal(m, 1); // no service worker: plain reload
+  let k = 0; await freshReload({ sw: { getRegistration: async () => { throw new Error('x'); }, addEventListener() {} }, reload: () => k++ }); assert.equal(k, 1);
+});

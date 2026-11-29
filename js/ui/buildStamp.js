@@ -42,10 +42,30 @@ export function buildTimeFrom(text) {
 }
 
 /**
+ * freshReload({ sw, cachesApi, reload, waitMs }): reload onto the newest deploy. The offline service worker answers from its cache first, so a plain reload would bring back the
+ * same old version. This asks the browser to fetch the new worker (which precaches the new files with a fresh network fetch and takes over), waits for it to take over, up to
+ * waitMs, then reloads. When the new worker is already in charge there is nothing to wait for. Never throws; always ends in reload().
+ */
+export async function freshReload({ sw = (typeof navigator !== 'undefined' && navigator.serviceWorker) || null, reload = () => location.reload(), waitMs = 15000 } = {}) {
+  try {
+    const reg = sw && await sw.getRegistration();
+    if (reg) {
+      let done = null;
+      const swapped = new Promise((res) => { done = res; sw.addEventListener('controllerchange', () => res(true), { once: true }); });
+      const timer = setTimeout(() => done(false), waitMs);
+      await reg.update();
+      if (reg.installing || reg.waiting) await swapped;
+      clearTimeout(timer);
+    }
+  } catch { /* fall through to a plain reload */ }
+  reload();
+}
+
+/**
  * Watches for a newer deploy: fetches js/build-info.js fresh (no cache) on a timer, when the tab becomes visible again, and once at start. When it names a later build than the one
  * running, the "Update available" button next to the release label is shown; pressing it reloads the page. Does nothing for a local build or when fetch fails.
  */
-export function watchForUpdate({ button = document.getElementById('brand-update'), current = BUILD_TIME, everyMs = 5 * 60 * 1000, fetchFn = (typeof fetch === 'function' ? fetch : null), reload = () => location.reload() } = {}) {
+export function watchForUpdate({ button = document.getElementById('brand-update'), current = BUILD_TIME, everyMs = 5 * 60 * 1000, fetchFn = (typeof fetch === 'function' ? fetch : null), reload = () => freshReload() } = {}) {
   if (!button || !current || !fetchFn) return () => {};
   let stopped = false, timer = null;
   const check = async () => {
@@ -57,7 +77,7 @@ export function watchForUpdate({ button = document.getElementById('brand-update'
       if (isNewerBuild(current, latest)) { button.hidden = false; button.title = 'A newer version has been published. Reload to get it; your work is kept if you Save first.'; }
     } catch { /* offline or blocked: try again later */ }
   };
-  button.addEventListener('click', () => reload());
+  button.addEventListener('click', () => { button.disabled = true; button.textContent = 'Updating...'; reload(); });
   const onVis = () => { if (document.visibilityState === 'visible') check(); };
   document.addEventListener('visibilitychange', onVis);
   timer = setInterval(check, everyMs); check();
