@@ -139,3 +139,20 @@ test('multi walk mixes link and intermod-demo transmitters, and moving closer wo
   assert.equal(w.running, false);
   assert.ok(Number.isFinite(noiseFloor(st.getScene()).riseDb) && Number.isFinite(rise0));
 });
+
+test('walking an extra receiver walks its primary transmitter, so the walk is not cancelled by the shared-transmitter sync', async () => {
+  const { addReceiverFor } = await import('../js/actions.js');
+  const st = createStore(createDefaultScene());
+  const a = st.getScene().links[0].id;
+  const extra = addReceiverFor(st, a);
+  assert.ok(extra);
+  const x0 = st.getScene().links[0].tx.pos.x;
+  const w = startWalk(st, extra, { to: { x: x0 + 4, y: st.getScene().links[0].tx.pos.y }, ...NO_RAF });
+  assert.ok(w && w.running);
+  w.step(1);
+  const sc = st.getScene();
+  assert.equal(w.running, true, 'the walk keeps running');
+  assert.ok(sc.links[0].tx.pos.x > x0 + 0.5, 'the primary transmitter moved');
+  near(sc.links.find((l) => l.id === extra).tx.pos.x, sc.links[0].tx.pos.x, 1e-9, 'the extra receiver hears the same transmitter');
+  w.stop();
+});

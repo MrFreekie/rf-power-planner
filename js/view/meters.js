@@ -116,6 +116,7 @@ export function mountMeters({ container, store }) {
     unit = scene.units?.power || 'dBm';
     if (link && link.id !== linkId) {
       linkId = link.id; rf = null; au = null;
+      latchUntil = 0; // the overload latch belongs to the link that overloaded
       const g = history.get(link.id, 1);
       last = g.length ? g[g.length - 1] : null;
     }

@@ -56,6 +56,8 @@ export function startWalk(store, linkId, opts = {}) {
   const scene0 = store.getScene();
   const link0 = scene0.links.find((l) => l.id === linkId);
   if (!link0) return null;
+  // an extra receiver's transmitter is a copy of its primary's (syncSharedTx), so walk the primary and every receiver of it hears the move
+  if (link0.txOf !== undefined && mobileKey(link0) === 'tx' && scene0.links.some((l) => l.id === link0.txOf)) return startWalk(store, link0.txOf, opts);
   const mk = mobileKey(link0);
   const fixed = link0[fixedKey(link0)].pos;
   const cur = link0[mk].pos;
