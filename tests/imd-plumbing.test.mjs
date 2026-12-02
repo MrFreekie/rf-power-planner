@@ -170,3 +170,23 @@ test('isolator example: reverse product falls by isolation difference minus comb
   assert.ok(Math.abs(drop - 33.5) < 0.1, String(drop));
   assert.ok(/33\.5 dB/.test(buildExample('imd-iem-isolators').note));
 });
+
+test('rack-fed tracker recomputes when a microphone transmitter or the evaluated bodypack moves', () => {
+  for (const [id, move] of [
+    ['imd-mics-rack-clean', (d) => { d.links[1].tx.pos = { ...d.links[1].tx.pos, x: d.links[1].tx.pos.x + 0.3 }; }],
+    ['imd-iem-no-isolation', (d) => { d.links[0].rx.pos = { ...d.links[0].rx.pos, x: d.links[0].rx.pos.x + 2 }; }],
+  ]) {
+    const timeouts = [];
+    const st = createStore(buildExample(id).scene);
+    const im = createImdTracker({ setTimeoutFn: (fn) => { timeouts.push(fn); return timeouts.length; }, clearTimeoutFn: () => {} });
+    im.install(st, null);
+    timeouts.shift()();
+    const before = JSON.stringify(im.get().spectrum);
+    const n = timeouts.length;
+    assert.equal(st.update(move), true, id);
+    assert.equal(timeouts.length, n + 1, `${id}: a recompute was scheduled`);
+    timeouts.pop()();
+    assert.notEqual(JSON.stringify(im.get().spectrum), before, `${id}: the spectrum follows the move`);
+    assert.deepEqual(im.get().spectrum, analyse(st.getScene()).spectrum, id);
+  }
+});

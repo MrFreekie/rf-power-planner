@@ -53,9 +53,10 @@ export async function freshReload({ sw = (typeof navigator !== 'undefined' && na
       let done = null;
       const swapped = new Promise((res) => { done = res; sw.addEventListener('controllerchange', () => res(true), { once: true }); });
       const timer = setTimeout(() => done(false), waitMs);
-      await reg.update();
-      if (reg.installing || reg.waiting) await swapped;
-      clearTimeout(timer);
+      try {
+        const first = await Promise.race([reg.update().then(() => 'updated'), swapped.then(() => 'done')]); // a stalled update check still ends at waitMs
+        if (first === 'updated' && (reg.installing || reg.waiting)) await swapped;
+      } finally { clearTimeout(timer); }
     }
   } catch { /* fall through to a plain reload */ }
   reload();

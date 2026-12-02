@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createStore } from '../js/store.js';
-import { createDefaultScene, createDefaultLink, validateScene, migrateScene, deserialize, serialize } from '../js/model/scene.js';
+import { createDefaultScene, createDefaultLink, validateScene, migrateScene, deserialize, serialize, createPlatform, createCrowd, createCeiling, createOverheadPanel } from '../js/model/scene.js';
 import { solveLink } from '../js/model/rf.js';
 import { coverageGrid, zoneStats } from '../js/model/coverage.js';
 import { createCoverageTracker } from '../js/coverageTracker.js';
@@ -254,4 +254,26 @@ test('coverage tracker: large venues get the fine pass over the zones only; zone
   assert.equal(strict.passFraction, loose.passFraction);
   assert.equal(strict.pass, strict.allCellsPass);
   assert.equal(loose.pass, loose.passFraction >= 0.5);
+});
+
+test('coverage tracker: platforms, crowds, the ceiling and overhead panels change the map, so editing them recomputes it', () => {
+  const ex = buildExample('zones-dead-spot');
+  const st = createStore(ex.scene);
+  const timeouts = [];
+  const cov = createCoverageTracker({
+    raf: () => 1, caf: () => {},
+    setTimeoutFn: (fn) => { timeouts.push(fn); return timeouts.length; }, clearTimeoutFn: () => {},
+  });
+  cov.install(st);
+  const edits = {
+    platforms: (d) => { d.platforms = [createPlatform({ x: 4, y: 2, width: 3, depth: 2, topM: 1 })]; },
+    crowds: (d) => { d.crowds = [createCrowd()]; },
+    ceiling: (d) => { d.ceiling = createCeiling({ heightM: 6 }); },
+    overheadPanels: (d) => { d.overheadPanels = [createOverheadPanel({ x: 2, y: 2, width: 3, depth: 3, heightM: 4 })]; },
+  };
+  for (const [name, fn] of Object.entries(edits)) {
+    const n = timeouts.length;
+    assert.equal(st.update(fn), true, `${name}: the edit changed the scene`);
+    assert.equal(timeouts.length, n + 1, `${name}: a recompute was scheduled`);
+  }
 });

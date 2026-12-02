@@ -44,3 +44,12 @@ test('the update button waits for the new offline worker to take over before rel
   let m = 0; await freshReload({ sw: null, reload: () => m++ }); assert.equal(m, 1); // no service worker: plain reload
   let k = 0; await freshReload({ sw: { getRegistration: async () => { throw new Error('x'); }, addEventListener() {} }, reload: () => k++ }); assert.equal(k, 1);
 });
+
+test('the update button still reloads when the worker update check never answers', async () => {
+  const { freshReload } = await import('../js/ui/buildStamp.js');
+  let n = 0;
+  const sw = { getRegistration: async () => ({ installing: null, waiting: null, update: () => new Promise(() => {}) }), addEventListener() {} };
+  const p = freshReload({ sw, reload: () => n++, waitMs: 10 });
+  await Promise.race([p, new Promise((r) => setTimeout(r, 200))]);
+  assert.equal(n, 1, 'reloaded after waitMs');
+});

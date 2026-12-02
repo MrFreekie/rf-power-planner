@@ -18,6 +18,9 @@ export const BUDGET_MS = 8;
 export const FULL_FINE_MAX_AREA_M2 = 600; // above this the 0.25 m pass covers only the zones (plus a margin)
 export const ZONE_MARGIN_M = 1;
 
+// Everything the coverage levels depend on: links, zones, walls, environment, mode, stage deck, platforms, crowds, ceiling and overhead panels.
+const sceneSig = (s) => JSON.stringify([s.links, s.zones, s.reflectors, s.environment, s.coverage, s.stage, s.platforms, s.crowds, s.ceiling, s.overheadPanels]);
+
 export function createCoverageTracker({
   debounceMs = DEBOUNCE_MS, budgetMs = BUDGET_MS,
   now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()),
@@ -158,12 +161,12 @@ export function createCoverageTracker({
       // Only scene edits matter; selection changes and no-op updates do not restart the computation.
       off = store.subscribe((scene, info) => {
         if (info.type === 'selection') return;
-        const sig = JSON.stringify([scene.links, scene.zones, scene.reflectors, scene.environment, scene.coverage, scene.stage]);
+        const sig = sceneSig(scene);
         if (sig === lastSig) return;
         lastSig = sig;
         trigger();
       });
-      lastSig = JSON.stringify([store.getScene().links, store.getScene().zones, store.getScene().reflectors, store.getScene().environment, store.getScene().coverage, store.getScene().stage]);
+      lastSig = sceneSig(store.getScene());
       debounce = setTimeoutFn(() => { debounce = null; start(); }, 0);
       return () => { if (off) off(); off = null; if (debounce !== null) clearTimeoutFn(debounce); debounce = null; cancel(); };
     },

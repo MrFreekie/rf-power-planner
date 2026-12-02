@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildExample } from '../js/examples.js';
-import { solveLink, splitterLossDb } from '../js/model/rf.js';
+import { solveLink, splitterLossDb, solveBranches, antennaMatch } from '../js/model/rf.js';
 import { coverageGrid } from '../js/model/coverage.js';
 
 function scene(x, oneAntenna) {
@@ -41,4 +41,16 @@ test('the budget level agrees with the coverage map at the same point', () => {
   const cell = g.levelDbm[iy * g.nx + ix];
   const r = solveLink(s, l);
   assert.ok(Math.abs(cell - r.inputPowerDbm) < 3, `${cell} vs ${r.inputPowerDbm}`); // the cell is the centre of a 1 m square
+});
+
+test('the coherent combination counts antenna band mismatch like the link budget', () => {
+  for (const id of ['band-whip-wrong-band', 'band-iem-tx-wrong-antenna', 'band-whip-trim', 'zones-dead-spot']) {
+    const s = buildExample(id).scene, l = s.links[0];
+    const one = { ...l, branches: undefined };
+    const r = solveBranches(s, one, l.rx.pos, { mode: 'coherent' });
+    const b = solveLink(s, one);
+    assert.ok(Math.abs(r.coherentDbm - b.inputPowerDbm) < 0.05, `${id}: coherent ${r.coherentDbm} vs budget ${b.inputPowerDbm}`);
+  }
+  const s = buildExample('band-iem-tx-wrong-antenna').scene, l = s.links[0];
+  assert.ok(antennaMatch(l.tx.antenna, l.freqMHz).mismatchDb > 5, 'the example has a badly mismatched transmit antenna');
 });

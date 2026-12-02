@@ -1195,6 +1195,7 @@ export function prepareBranches(scene, link) {
   // IEM links: items between the bodypack antenna and the bodypack (link.rx.chain) also attenuate the coherent sum, as in solveLink
   const rxChainLoss = link.kind === 'iem' && Array.isArray(link.rx.chain) ? chainLossDb(link.rx.chain, link.freqMHz) : 0;
   const lambda = wavelengthM(link.freqMHz);
+  const rxMismatchDb = antennaMatch(link.rx.antenna, link.freqMHz).mismatchDb; // antenna band mismatch, as in the solveLink waterfall
   return {
     split,
     items: branches.map((br) => {
@@ -1202,7 +1203,7 @@ export function prepareBranches(scene, link) {
       bl.rx = { ...link.rx, pos: { x: 0, y: 0, z: 0 } }; // mutable rx point reused for every cell
       return {
         bl,
-        off: bl.tx.powerDbm - chainLossDb(br.chain, link.freqMHz) - (bodyCouplingLossDb(env, bl.tx.antenna, link.rx).totalDb + fade) - rxChainLoss,
+        off: bl.tx.powerDbm - chainLossDb(br.chain, link.freqMHz) - (bodyCouplingLossDb(env, bl.tx.antenna, link.rx).totalDb + fade) - rxChainLoss - antennaMatch(bl.tx.antenna, link.freqMHz).mismatchDb - rxMismatchDb,
         chainPh: -2 * Math.PI * chainElectricalLengthM(br.chain) / lambda,
       };
     }),
