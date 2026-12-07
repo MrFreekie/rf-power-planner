@@ -8,7 +8,7 @@ import { createToneState } from '../js/ui/toneState.js';
 import { sourceDescription } from '../js/ui/sourceBar.js';
 import { toneSetup, toneProducts, drawBasebandLines, drawRfLines, lineRows } from '../js/view/toneLines.js';
 import { audioInputs, spectrumTable, rfSummary, audioSummary } from '../js/view/spectra.js';
-import { fresnelFor, fresnelSummary, drawFresnelPlan, drawFresnelSide, fresnelView } from '../js/view/fresnelDraw.js';
+import { fresnelPathsFor, fresnelFor, fresnelSummary, drawFresnelPlan, drawFresnelSide, fresnelView } from '../js/view/fresnelDraw.js';
 import { fresnelRows, budgetExtras } from '../js/ui/budgetExtras.js';
 import { EXAMPLES } from '../js/examples.js';
 import { createDefaultScene } from '../js/model/scene.js';
@@ -92,7 +92,7 @@ test('Fresnel overlay draws the lens in the plan and the ellipse in the side vie
   fresnelView.set(true);
   try {
     const g = fakeCtx(); drawFresnelPlan(g, th, vp, sc, link, 600);
-    assert.ok(g.calls.some((c) => c[0] === 'fill') && g.calls.some((c) => c[0] === 'stroke')); assert.ok(texts(g).some((t) => /Fresnel (CLEAR|MARGINAL|BLOCKED)/.test(t)));
+    assert.ok(g.calls.some((c) => c[0] === 'fill') && g.calls.some((c) => c[0] === 'stroke')); assert.ok(texts(g).some((t) => /Fresnel (A )?(CLEAR|MARGINAL|BLOCKED)/.test(t)));
     for (const iem of [false, true]) { const s = fakeCtx(); drawFresnelSide(s, th, vp, sc, link, { iem, D: 20 }, 600); assert.ok(s.calls.some((c) => c[0] === 'stroke'), `side iem=${iem}`); }
   } finally { fresnelView.set(false); }
   const blocked = ex('foh-mic-iem-audience'); assert.ok(blocked.links.length >= 1);
@@ -113,4 +113,14 @@ test('audio source selector is mounted in the top toolbar (before the Modulation
   assert.ok(sb.includes('before') && sb.includes("id: 'audio-source'") && sb.includes("'aria-label': 'Audio source'") && sb.includes('r.top < innerHeight / 2'));
   assert.ok(css.includes('#toolbar .source-bar'));
   assert.ok(css.includes('.map-scroll::-webkit-scrollbar') && css.includes('overflow-x: scroll'));
+});
+
+test('a second receive antenna gets its own Fresnel zone and label', () => {
+  const sc = ex('foh-mic-iem-audience'), link = sc.links[0];
+  link.rx.diversity = { ...link.rx.diversity, enabled: true, antennaB: { pos: { x: link.rx.pos.x + 2 } } };
+  const paths = fresnelPathsFor(sc, link);
+  assert.deepEqual(paths.map((p) => p.tag), ['A', 'B']);
+  assert.equal(paths[1].fr.geometry.B.x, link.rx.pos.x + 2);
+  link.rx.diversity.enabled = false;
+  assert.deepEqual(fresnelPathsFor(structuredClone(sc), link).map((p) => p.tag), ['']);
 });
