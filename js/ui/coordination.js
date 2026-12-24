@@ -102,11 +102,16 @@ export function applyToScene(scene, result) {
   for (const r of result.frequencies || []) if (r.freqMHz !== null && queues[r.kind]) queues[r.kind].push(r);
   const applied = [];
   for (const link of scene.links || []) {
+    if (link.txOf !== undefined) continue; // an extra receiver follows its own transmitter's frequency
     const q = queues[link.kind];
     const r = q && q.shift();
     if (!r) continue;
     link.freqMHz = r.freqMHz;
     applied.push({ target: link.name || link.id, name: r.name, freqMHz: r.freqMHz });
+  }
+  for (const link of scene.links || []) {
+    const src = link.txOf !== undefined && scene.links.find((l) => l.id === link.txOf);
+    if (src) link.freqMHz = src.freqMHz;
   }
   const imd = scene.imd && Array.isArray(scene.imd.transmitters) ? scene.imd.transmitters : [];
   for (const t of imd) {

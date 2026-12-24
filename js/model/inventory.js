@@ -108,7 +108,10 @@ export function inventoryTotals(rows, scene) {
     if (!fromRack && l.rx.antenna && l.rx.antenna.type !== 'body' && !l.rx.sharedAntennaOf) antennas.push(antennaName(l.rx.antenna)); // a shared antenna is packed once, with its first link
     const div = l.rx.diversity, ch = fromRack;
     if (div && div.enabled && div.antennaB && (!ch || (!ch.splitterId && !ch.antB))) antennas.push(antennaName(div.antennaB.antenna || l.rx.antenna)); // with a rack, only a B antenna the rack does not supply
-    for (const it of l.chain || []) if (it && it.kind === 'cable' && !(rack && it.rackSplitter)) addCable(it.cableType, it.lengthM);
+    if (iem && l.txOf !== undefined) continue; // an extra bodypack: the chain and antennas are its transmitter's, already counted
+    const runs = [l.chain];
+    if (iem) for (const b of (l.branches || []).slice(1)) { if (b.antenna && b.antenna.type !== 'body') antennas.push(antennaName(b.antenna)); runs.push(b.chain); } // the other transmit antennas of a multi-antenna IEM
+    for (const run of runs) for (const it of run || []) if (it && it.kind === 'cable' && !(rack && it.rackSplitter)) addCable(it.cableType, it.lengthM);
   }
   if (rack) {
     for (const a of rack.antennas || []) {

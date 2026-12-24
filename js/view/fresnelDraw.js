@@ -70,11 +70,12 @@ function label(ctx, th, paths, w, y) {
   if (w >= 520) haloText(ctx, th, 'dashed: first zone, solid: 60 %', w - 8, y + 14 * paths.length, { align: 'right', px: 11, color: th.inkSoft });
 }
 
-export function drawFresnelPlan(ctx, th, vp, scene, link, w) {
+/** labelY = baseline of the first status line (right-aligned at the canvas edge). */
+export function drawFresnelPlan(ctx, th, vp, scene, link, w, labelY = 54) {
   if (!fresnelView.on) return;
   const paths = fresnelPathsFor(scene, link); if (!paths.length) return;
   for (const { fr } of paths) drawZones(ctx, th, fr, fr.geometry.plan.lens, fr.geometry.plan.lens60, (p) => vp.worldToScreen(p.x, p.y));
-  label(ctx, th, paths, w, 54);
+  label(ctx, th, paths, w, labelY);
 }
 
 /** geom = side view geometry (iem, D, sOf, ...): the slice axis s runs from the stationary antenna (Rx for a mic, Tx for an IEM). Other paths are projected onto it with sOf. */

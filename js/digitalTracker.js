@@ -36,7 +36,7 @@ export function createDigitalTracker({ now = () => (typeof performance !== 'unde
     const prev = states.get(link.id) || null;
     const cfg = digitalConfig(link);
     const next = { ...digitalLinkState(levelDbm, cfg, prev, now()), preset: link.modulation.digital.preset, cfg };
-    if (same(prev, next)) { states.set(link.id, { ...prev, badMs: next.badMs, lastMs: next.lastMs }); return prev; }
+    if (same(prev, next)) { if (prev) Object.assign(prev, { badMs: next.badMs, lastMs: next.lastMs, cfg }); return prev; } // the same object while unchanged: the squelch tracker compares identity
     states.set(link.id, next);
     pending = true;
     return next;
@@ -56,6 +56,7 @@ export function createDigitalTracker({ now = () => (typeof performance !== 'unde
     install(squelchTracker, { start = true } = {}) {
       squelchTracker.setDigitalProvider(compute);
       const off = squelchTracker.subscribe(() => api.flush());
+      const offLoad = squelchTracker.onLoad?.(() => states.clear());
       const si = setIntervalFn || globalThis.setInterval;
       if (start && typeof si === 'function') {
         timer = si(() => {
@@ -64,7 +65,7 @@ export function createDigitalTracker({ now = () => (typeof performance !== 'unde
       }
       return () => {
         squelchTracker.setDigitalProvider(null);
-        off();
+        off(); offLoad?.();
         if (timer !== null) (clearIntervalFn || globalThis.clearInterval)(timer);
         timer = null;
       };

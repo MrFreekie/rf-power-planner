@@ -11,6 +11,7 @@ import { solveDiversity, diversityStep } from './model/diversity.js';
 import { overloadStep } from './model/overload.js';
 import { RX_PRESETS } from './model/rx-params.js';
 import { imdTransmitters } from './model/imd.js';
+import { surroundingsKey } from './model/scene-key.js';
 
 const OV_KEYS = ['level', 'headroomDb', 'compressionDb', 'distortionPct', 'agcAttenDb', 'desenseDb', 'inputDbm'];
 const CS_KEYS = ['systemNfDb', 'noiseFloorDbm', 'sensitivityAtAntennaDbm', 'marginAtAntennaDb', 'requiredSnrDb'];
@@ -36,7 +37,7 @@ export function otherCarriersAt(scene, link) {
   const m = scene && scene.imd;
   const txs = m && m.enabled ? imdTransmitters(scene) : [];
   if (!txs.length || !link || !link.rx || !link.rx.pos) return [];
-  const key = JSON.stringify([txs, link.rx.pos, link.rx.antenna, link.chain, link.freqMHz, scene.reflectors, scene.stage, m.combiner]);
+  const key = JSON.stringify([txs, link.rx, link.chain, link.freqMHz]) + surroundingsKey(scene); // the room (walls, platforms, crowds, ceiling...) can change a path
   if (key === othersKey) return othersVal;
   const out = [];
   for (const t of txs) {
@@ -108,7 +109,8 @@ export function createRxTracker({ now = () => (typeof performance !== 'undefined
     install(squelchTracker) {
       squelchTracker.setSolver(solve);
       const off = squelchTracker.subscribe(() => this.flush());
-      return () => { squelchTracker.setSolver(null); off(); };
+      const offLoad = squelchTracker.onLoad?.(() => { memo.clear(); states.clear(); }); // no overload latch or antenna choice from the scene before
+      return () => { squelchTracker.setSolver(null); off(); offLoad?.(); };
     },
   };
 }

@@ -1,7 +1,7 @@
 // Pure extent of everything drawn in the plan view (never the venue underlay).
 // planExtent(scene, opts) -> { x0, y0, x1, y1 } in metres, the union of the stage rectangle (with its usual
 // margins) and every placed item: reflector ends, zone corners, platforms (rotated corners), Tx/Rx positions,
-// diversity antenna B, extra branch antennas and intermodulation transmitters.
+// diversity antenna B, extra branch antennas, overhead panels, people, noise sources, rack antennas and intermodulation transmitters.
 
 export const STAGE_MARGIN = { left: 1.0, top: 1.2, right: 1.0, bottom: 1.8 };
 export const ITEM_MARGIN_M = 1.0;
@@ -34,6 +34,10 @@ export function planPoints(scene) {
       pts.push({ x: cx + ux * c - uy * s, y: cy + ux * s + uy * c });
     }
   }
+  for (const o of (scene && scene.overheadPanels) || []) if (o && num(o.width) && num(o.depth)) { add(o); add({ x: o.x + o.width, y: o.y + o.depth }); }
+  for (const p of (scene && scene.people) || []) add(p && p.pos);
+  for (const n of (scene && scene.noiseSources) || []) add(n && n.pos);
+  for (const a of (scene && scene.rack && scene.rack.antennas) || []) add(a && a.pos);
   const imd = scene && scene.imd;
   if (imd && imd.enabled !== false) for (const t of imd.transmitters || []) add(t && t.pos);
   return pts;

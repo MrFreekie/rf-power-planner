@@ -36,11 +36,11 @@ export function timeStep(span) {
   return span <= 12 ? 2 : span <= 35 ? 5 : 20;
 }
 
-/** RF lane range in dBm covering samples and threshold, rounded to 10 dB, at least 30 dB tall. Pure. */
+/** RF lane range in dBm covering samples (both diversity antennas too) and threshold, rounded to 10 dB, at least 30 dB tall. Pure. */
 export function rfRange(samples) {
   let lo = Infinity, hi = -Infinity;
   for (const s of samples) {
-    for (const v of [s.rfDbm, s.thresholdDbm]) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (const v of [s.rfDbm, s.thresholdDbm, s.aDbm, s.bDbm]) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   }
   if (!Number.isFinite(lo)) return { min: -110, max: -20 };
   lo = Math.floor((lo - 5) / 10) * 10; hi = Math.ceil((hi + 5) / 10) * 10;

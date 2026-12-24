@@ -30,12 +30,13 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' });
-    if (hit) return hit;
+    if (hit && BUILD) return hit; // an unstamped copy (local work) asks the network first, or edits would never show
     try {
       const res = await fetch(req);
       if (res.ok) cache.put(req, res.clone());
       return res;
     } catch (err) {
+      if (hit) return hit;
       if (req.mode === 'navigate') { const shell = await cache.match('index.html'); if (shell) return shell; }
       throw err;
     }

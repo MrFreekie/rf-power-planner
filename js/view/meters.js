@@ -26,7 +26,7 @@ export function peakHold(peak, value, now, range) {
   const held = now - peak.t;
   if (held <= HOLD_S) return peak;
   const fallen = Math.max(peak.v - FALL_DB_PER_S * (held - HOLD_S), range.min);
-  return fallen <= v ? { v, t: now } : { v: fallen, t: peak.t };
+  return fallen <= v ? { v, t: now } : { v: fallen, t: now - HOLD_S }; // the next step falls from here for the time since now
 }
 
 // ---- vertical layout and the squelch marker mapping (pure) ------------------------------------------------------------------
@@ -270,7 +270,7 @@ export function mountMeters({ container, store }) {
   }
 
   const u1 = history.subscribe(onSample);
-  const u2 = store.subscribe(() => { pickLink(); setChip(); host.invalidate(); });
+  const u2 = store.subscribe(() => { pickLink(); setChip(); setOverload(history.now()); host.invalidate(); });
   const u3 = squelch.subscribe(() => { setChip(); setOverload(history.now()); host.invalidate(); });
   const u4 = rxState.subscribe(() => { setOverload(history.now()); host.invalidate(); });
   pickLink(); setChip(); setOverload(history.now());

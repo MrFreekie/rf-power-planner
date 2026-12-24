@@ -5,7 +5,7 @@ import { createStore } from './store.js';
 import { createDefaultScene, createDefaultLink, deserialize, serialize } from './model/scene.js';
 import { solveLink } from './model/rf.js';
 import { SURFACES } from './model/library.js';
-import { setUnits, setPath, loadExample, resetScene, newScene } from './actions.js';
+import { setUnits, setPath, setLinkField, loadExample, resetScene, newScene } from './actions.js';
 import { EXAMPLES } from './examples.js';
 import { rxState } from './rxTracker.js';
 import { telemetry } from './telemetryTracker.js';
@@ -196,7 +196,7 @@ async function handleHash() {
   if (h.kind === 'scene') {
     const r = await decodeScene(h.token);
     if (!r.ok) { showError(`Could not open the shared link: ${r.error}`); return; }
-    askToLoad('Load shared scene? It replaces your current scene (use Save first to keep it).' + (r.venueOmitted && r.message ? ' ' + r.message : ''), () => { store.setScene(r.scene); store.select(null); stopWalk(); history.clear(); if (r.venueOmitted && r.message) showStatus(r.message, 10000); });
+    askToLoad('Load shared scene? It replaces your current scene (use Save first to keep it).' + (r.venueOmitted && r.message ? ' ' + r.message : ''), () => { store.setScene(r.scene); store.select(null); stopWalk(); history.clear(); $('example-note').hidden = true; if (r.venueOmitted && r.message) showStatus(r.message, 10000); });
   } else if (h.kind === 'example') {
     const known = EXAMPLES.some((e) => e.id === h.id);
     if (!known) { showError('That example link is not known.'); return; }
@@ -248,18 +248,19 @@ $('btn-report').addEventListener('click', async () => {
 
 $('btn-batt').addEventListener('click', () => {
   const link = activeLink();
-  if (link && link.telemetry) setPath(store, 'links.0.telemetry.battery.running', !link.telemetry.battery.running);
+  if (link && link.telemetry) setLinkField(store, link.id, 'telemetry.battery.running', !link.telemetry.battery.running);
 });
 $('btn-batt-reset').addEventListener('click', () => {
   const link = activeLink();
   if (!link || !link.telemetry) return;
-  setPath(store, 'links.0.telemetry.battery.running', false);
+  setLinkField(store, link.id, 'telemetry.battery.running', false);
   telemetry.reset(link.id);
 });
 $('batt-scale').addEventListener('change', (e) => {
-  const v = parseFloat(e.target.value);
-  if (Number.isFinite(v) && v >= 1) setPath(store, 'links.0.telemetry.battery.timeScale', v);
-  else { const tl = activeLink().telemetry; if (tl && tl.battery) e.target.value = tl.battery.timeScale; }
+  const v = parseFloat(e.target.value), link = activeLink(), tl = link && link.telemetry;
+  if (!tl || !tl.battery) return;
+  if (Number.isFinite(v) && v >= 1) setLinkField(store, link.id, 'telemetry.battery.timeScale', v);
+  else e.target.value = tl.battery.timeScale;
 });
 // Reset to the default scene (asks first; undoable) and let the autosave overwrite the stored copy.
 $('btn-new').addEventListener('click', async () => {

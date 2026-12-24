@@ -126,8 +126,9 @@ export function createTelemetryTracker({ now = () => (typeof performance !== 'un
       squelch.setTxSag(sagFor);
       squelch.setTelemetryProvider(provide);
       const off = squelch.subscribe(() => flush());
+      const offLoad = squelch.onLoad?.(() => mem.clear()); // a loaded scene starts with its own battery
       if (start) api.start();
-      return () => { api.stop(); squelch.setTxSag(null); squelch.setTelemetryProvider(null); off(); };
+      return () => { api.stop(); squelch.setTxSag(null); squelch.setTelemetryProvider(null); off(); offLoad?.(); };
     },
     /** Begin the real-time tick (browser). */
     start() {

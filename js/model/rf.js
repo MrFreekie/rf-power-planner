@@ -1228,7 +1228,7 @@ export function evalPrepared(prep, scene, rxPoint, mode = 'coherent') {
       cRe += a * Math.cos(ph); cIm += a * Math.sin(ph);
     }
   }
-  const coherentDbm = lin2dbm(cRe, cIm);
+  const coherentDbm = prep.items.length === 1 ? perBranchDbm[0] : lin2dbm(cRe, cIm); // one antenna: exactly the solveLink level (with p2p fade margin and diffraction, booster compression)
   const powerSumDbm = 10 * Math.log10(Math.max(pSum, 1e-300));
   let dominant = 0;
   for (let b = 1; b < perBranchDbm.length; b++) if (perBranchDbm[b] > perBranchDbm[dominant]) dominant = b;

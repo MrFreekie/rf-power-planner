@@ -4,7 +4,7 @@
 import { solveLink } from './model/rf.js';
 
 export const DEFAULT_SPEED_MPS = 1.2;
-const COALESCE = 'walk';
+let walkSeq = 0; // each walk is an undo step of its own
 const EPS = 1e-6;
 
 const mobileKey = (link) => (link.kind === 'iem' ? 'rx' : 'tx');
@@ -73,6 +73,7 @@ export function startWalk(store, linkId, opts = {}) {
   const caf = opts.caf || (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame.bind(globalThis) : () => {});
   const now = opts.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
 
+  const coalesce = `walk:${++walkSeq}`;
   let s = 0; // distance travelled
   let lastWritten = null;
   let handle = null;
@@ -115,7 +116,7 @@ export function startWalk(store, linkId, opts = {}) {
     store.update((d) => {
       const l = d.links.find((x) => x.id === linkId);
       if (l) l[mk].pos = { x: p.x, y: p.y, z: p.z };
-    }, { coalesce: COALESCE });
+    }, { coalesce });
     if (!pingPong && s >= L) ctl.stop();
   };
 
@@ -191,6 +192,7 @@ export function startMultiWalk(store, items = [], opts = {}) {
   const raf = opts.raf || (typeof requestAnimationFrame === 'function' ? requestAnimationFrame.bind(globalThis) : null);
   const caf = opts.caf || (typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame.bind(globalThis) : () => {});
   const now = opts.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  const coalesce = `walk:${++walkSeq}`;
   let t = 0, handle = null, lastTime = null;
   const ctl = { running: true, items: list.map((w) => ({ key: w.key, linkId: w.linkId, imdId: w.imdId })) };
 
@@ -229,7 +231,7 @@ export function startMultiWalk(store, items = [], opts = {}) {
     t += Math.max(0, dt);
     const ps = list.map(posOf);
     list.forEach((w, i) => { w.last = ps[i]; });
-    store.update((d) => { list.forEach((w, i) => w.setPos(d, ps[i])); }, { coalesce: COALESCE });
+    store.update((d) => { list.forEach((w, i) => w.setPos(d, ps[i])); }, { coalesce });
     if (list.every((w) => !w.pingPong) && list.every((w) => w.speed * t >= w.L)) ctl.stop();
   };
 

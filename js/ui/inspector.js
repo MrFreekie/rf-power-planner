@@ -14,7 +14,7 @@ import { CHAIN_PRESETS, DC_MODES, FILTER_TYPES } from '../model/chain-presets.js
 import { announce } from '../view/a11y.js';
 import { NOISE_CATALOGUE, NOISE_SOURCE_LIMITS, dutyOf } from '../model/noise-sources.js';
 import { catalogueOptions, flagText, behaviourText, FLAG_WORDS } from './noiseUi.js';
-import { addNoiseSource, addEngCrew, addWallNoiseSource, updateNoiseSource, removeNoiseSource, setReflectorName, REFLECTOR_NAME_MAX } from '../actionsAreas.js';
+import { addNoiseSource, addEngCrew, addWallNoiseSource, updateNoiseSource, removeNoiseSource, setReflectorName } from '../actionsAreas.js';
 import { PERSON_ROLES, PERSON_COLOURS, PEOPLE_LIMITS } from '../model/people.js';
 import { addPerson, updatePerson, assignMic, assignIem, assignExtraMic, removeExtraMic, removePerson, reorderPerson } from '../actions.js';
 import { confirmDialog } from './confirmDialog.js';
@@ -30,7 +30,7 @@ import { CROWD_MODE_LABELS, CROWD_SHORT_NOTE, newCrowdPartial, polygonAddAfter, 
 import { ANTENNA_BANDS, antennaMatch, resolveDesignBand } from '../model/antenna-band.js';
 import { rofEffective } from '../model/rof.js';
 import { vswrText } from './budgetExtras.js';
-import { createChainItemFromPreset } from '../model/scene.js';
+import { createChainItemFromPreset, NAME_LIMITS, SCENE_LIMITS } from '../model/scene.js';
 import { FLAG_TEXT, DC_MODE_LABELS, FILTER_TYPE_LABELS, presetOptions, presetFlag } from './chainFields.js';
 import { dbmToUnit } from '../model/units.js';
 import { squelch } from '../squelchTracker.js';
@@ -194,6 +194,9 @@ export function mountInspector({ container, store }) {
     updaters.push((c) => { if (document.activeElement !== input) { input.value = spec.get(c) ?? ''; showLimit(); } });
     return row;
   }
+
+  /** The store with every update merged into one undo step, for actions that take no coalesce option. */
+  const merged = (o) => ({ ...store, update: (fn) => store.update(fn, o) });
 
   /** Select field. spec: {key,label,options:[[value,text]...] | fn(c),get(c),set(c,v),visible(c)} */
   function selectField(spec) {
@@ -605,7 +608,7 @@ export function mountInspector({ container, store }) {
       numberField({
         key: 'ifr-level', label: 'Stray level', min: -130, max: -10, step: 1, unit: 'dBm at receiver input', decimals: 1,
         visible: (cc) => !!cc.link.interferer?.enabled,
-        get: (cc) => cc.link.interferer?.levelDbm ?? -70, set: (cc, v) => setInterferer(store, cc.link.id, { levelDbm: v }),
+        get: (cc) => cc.link.interferer?.levelDbm ?? -70, set: (cc, v, o) => setInterferer(merged(o), cc.link.id, { levelDbm: v }),
       }),
       selectField({
         key: 'ifr-pilot', label: 'Stray has pilot', options: [['no', 'No pilot (mono / data)'], ['yes', 'Yes (stereo FM)']],
@@ -615,7 +618,7 @@ export function mountInspector({ container, store }) {
       numberField({
         key: 'ifr-off', label: 'Stray offset', min: -200, max: 200, step: 1, unit: 'kHz from the channel', decimals: 0,
         visible: (cc) => !!cc.link.interferer?.enabled,
-        get: (cc) => cc.link.interferer?.offsetKHz ?? 0, set: (cc, v, o) => setInterferer(store, cc.link.id, { offsetKHz: v }),
+        get: (cc) => cc.link.interferer?.offsetKHz ?? 0, set: (cc, v, o) => setInterferer(merged(o), cc.link.id, { offsetKHz: v }),
       }),
     );
     const live = el('p', 'sq-live');
@@ -718,12 +721,12 @@ export function mountInspector({ container, store }) {
       numberField({
         key: 'imd-iso', label: 'Isolation', min: 0, max: 80, step: 1, unit: 'dB', decimals: 1,
         visible: (cc) => (cc.scene.imd.combiner?.type || 'none') !== 'none',
-        get: (cc) => cc.scene.imd.combiner?.isolationDb ?? 0, set: (cc, v, o) => setImdCombiner(store, { isolationDb: v }),
+        get: (cc) => cc.scene.imd.combiner?.isolationDb ?? 0, set: (cc, v, o) => setImdCombiner(merged(o), { isolationDb: v }),
       }),
       numberField({
         key: 'imd-closs', label: 'Combiner loss', min: 0, max: 20, step: 0.5, unit: 'dB', decimals: 1,
         visible: (cc) => (cc.scene.imd.combiner?.type || 'none') !== 'none',
-        get: (cc) => cc.scene.imd.combiner?.lossDb ?? 0, set: (cc, v, o) => setImdCombiner(store, { lossDb: v }),
+        get: (cc) => cc.scene.imd.combiner?.lossDb ?? 0, set: (cc, v, o) => setImdCombiner(merged(o), { lossDb: v }),
       }),
       selectField({
         key: 'imd-pim', label: 'PIM', options: [['none', 'None'], ['good', 'Good connectors'], ['corroded', 'Corroded connector']],
@@ -732,7 +735,7 @@ export function mountInspector({ container, store }) {
       numberField({
         key: 'imd-pimdbc', label: 'PIM level', min: -170, max: -60, step: 1, unit: 'dBc', decimals: 0,
         visible: (cc) => (cc.scene.imd.pim?.preset || 'none') !== 'none',
-        get: (cc) => cc.scene.imd.pim?.levelDbc ?? -110, set: (cc, v) => setImdPim(store, { levelDbc: v }),
+        get: (cc) => cc.scene.imd.pim?.levelDbc ?? -110, set: (cc, v, o) => setImdPim(merged(o), { levelDbc: v }),
       }),
       numberField({
         key: 'imd-bw', label: 'Channel bandwidth', min: 10, max: 1000, step: 5, unit: 'kHz', decimals: 0,
@@ -747,7 +750,7 @@ export function mountInspector({ container, store }) {
       selectField({
         key: 'imd-iip2p', label: 'Nonlinear stage', options: [['custom', 'Custom IIP2'], ...Object.entries(IIP2_PRESETS).map(([id, p]) => [id, `${p.label} [${p.flag}]`])],
         get: (cc) => Object.entries(IIP2_PRESETS).find(([, p]) => p.iip2Dbm === iip2(cc))?.[0] || 'custom',
-        set: (cc, v) => { if (IIP2_PRESETS[v]) { setImdIntercept(store, 'iip2Dbm', IIP2_PRESETS[v].iip2Dbm); setImdIntercept(store, 'iip4Dbm', null); } },
+        set: (cc, v) => { if (IIP2_PRESETS[v]) { const o = { coalesce: `insp:imd-iip2p:${++session}` }; setImdIntercept(store, 'iip2Dbm', IIP2_PRESETS[v].iip2Dbm, o); setImdIntercept(store, 'iip4Dbm', null, o); } },
       }),
       numberField({ key: 'imd-iip2', label: 'IIP2', min: -100, max: 200, step: 1, unit: 'dBm (higher is better)', decimals: 1, get: (cc) => iip2(cc), set: (cc, v, o) => setImdIntercept(store, 'iip2Dbm', v, o) }),
       numberField({ key: 'imd-iip4', label: 'IIP4', min: -100, max: 200, step: 1, unit: `dBm (default IIP2 + ${IIP4_OVER_IIP2_DB})`, decimals: 1, get: (cc) => (Number.isFinite(cc.scene.imd.iip4Dbm) ? cc.scene.imd.iip4Dbm : iip2(cc) + IIP4_OVER_IIP2_DB), set: (cc, v, o) => setImdIntercept(store, 'iip4Dbm', v, o) }),
@@ -758,7 +761,7 @@ export function mountInspector({ container, store }) {
       const box = el('div', 'ci'), fl = el('div', 'ci-fields'); box.append(head, fl);
       fl.append(
         textField({ key: `imd-band${i}-name`, label: 'Name', get: (cc) => B(cc)?.name, set: (cc, v, o) => updateImdBand(store, i, { name: v }, o) }),
-        numberField({ key: `imd-band${i}-lo`, label: 'From', min: 1, max: 100000, step: 1, unit: 'MHz', decimals: 1, get: (cc) => B(cc)?.loMHz ?? 0, set: (cc, v, o) => updateImdBand(store, i, { loMHz: v }, o) }),
+        numberField({ key: `imd-band${i}-lo`, label: 'From', min: 1, max: 99999, step: 1, unit: 'MHz', decimals: 1, get: (cc) => B(cc)?.loMHz ?? 0, set: (cc, v, o) => updateImdBand(store, i, { loMHz: v }, o) }),
         numberField({ key: `imd-band${i}-hi`, label: 'To', min: 1, max: 100000, step: 1, unit: 'MHz', decimals: 1, get: (cc) => B(cc)?.hiMHz ?? 0, set: (cc, v, o) => updateImdBand(store, i, { hiMHz: v }, o) }),
       );
       body.append(box);
@@ -769,7 +772,7 @@ export function mountInspector({ container, store }) {
       const has = (cc) => !!F(cc);
       body.append(
         selectField({ key: `imd-${which}`, label: title, options: [['none', 'None'], ['bandpass', 'Bandpass']], get: (cc) => (has(cc) ? 'bandpass' : 'none'), set: (cc, v) => setImdFilter(store, which, v === 'none' ? null : {}) }),
-        numberField({ key: `imd-${which}-lo`, label: 'Pass from', min: 1, max: 100000, step: 1, unit: 'MHz', decimals: 1, visible: has, get: (cc) => F(cc)?.passLoMHz ?? 470, set: (cc, v, o) => setImdFilter(store, which, { passLoMHz: v }, o) }),
+        numberField({ key: `imd-${which}-lo`, label: 'Pass from', min: 1, max: 99999, step: 1, unit: 'MHz', decimals: 1, visible: has, get: (cc) => F(cc)?.passLoMHz ?? 470, set: (cc, v, o) => setImdFilter(store, which, { passLoMHz: v }, o) }),
         numberField({ key: `imd-${which}-hi`, label: 'Pass to', min: 1, max: 100000, step: 1, unit: 'MHz', decimals: 1, visible: has, get: (cc) => F(cc)?.passHiMHz ?? 608, set: (cc, v, o) => setImdFilter(store, which, { passHiMHz: v }, o) }),
         numberField({ key: `imd-${which}-rej`, label: 'Rejection outside', min: 0, max: 200, step: 1, unit: 'dB', decimals: 0, visible: has, get: (cc) => F(cc)?.rejectionDb ?? 40, set: (cc, v, o) => setImdFilter(store, which, { rejectionDb: v }, o) }),
       );
@@ -1130,7 +1133,7 @@ export function mountInspector({ container, store }) {
       numberField({ key: 'p2p-k', label: 'Earth radius factor K', min: 0.5, max: 10, step: 0.05, unit: '(4/3 standard)', decimals: 2, get: (cc) => Q(cc).kFactor ?? 4 / 3, set: (cc, v, o) => setP2pField(store, cc.link.id, 'kFactor', v, o) }),
       numberField({ key: 'p2p-fade', label: 'Fade margin', min: 0, max: 60, step: 1, unit: 'dB', decimals: 1, get: (cc) => Q(cc).fadeMarginDb ?? 0, set: (cc, v, o) => setP2pField(store, cc.link.id, 'fadeMarginDb', v, o) }),
       numberField({ key: 'p2p-od', label: 'Obstacle distance from Tx', min: 1, max: 40000, step: 10, unit: 'm (blank = none)', decimals: 0, get: (cc) => Q(cc).obstacle?.distanceM, set: (cc, v, o) => setP2pField(store, cc.link.id, 'obstacleDistanceM', v, o) }),
-      numberField({ key: 'p2p-oh', label: 'Obstacle height', min: -100, max: 5000, step: 1, unit: 'm above the datum', decimals: 1, visible: (cc) => !!Q(cc).obstacle, get: (cc) => Q(cc).obstacle?.heightM, set: (cc, v, o) => setP2pField(store, cc.link.id, 'obstacleHeightM', v, o) }),
+      numberField({ key: 'p2p-oh', label: 'Obstacle height', min: -100, max: SCENE_LIMITS.zM, step: 1, unit: 'm above the datum', decimals: 1, visible: (cc) => !!Q(cc).obstacle, get: (cc) => Q(cc).obstacle?.heightM, set: (cc, v, o) => setP2pField(store, cc.link.id, 'obstacleHeightM', v, o) }),
       selectField({ key: 'p2p-gr', label: 'Ground reflection', options: [['off', 'Off (direct only)'], ['on', 'On (short paths only)']], get: (cc) => (Q(cc).groundReflection === true ? 'on' : 'off'), set: (cc, v) => setP2pField(store, cc.link.id, 'groundReflection', v === 'on') }),
       button('Remove obstacle', 'p2p-od-clear', () => { const cc = getCtx(); setP2pField(store, cc.link.id, 'obstacleDistanceM', null); }),
     );
@@ -1519,7 +1522,7 @@ export function mountInspector({ container, store }) {
       set: (cc, v, o) => setPath(store, `${base}.${sub}`, internalAxis(cc.scene, axis, lengthFromUi(v, cc.lu)), o),
     });
     form.append(
-      textField({ key: 'refl-name', label: 'Name', maxLength: REFLECTOR_NAME_MAX, get: (cc) => R(cc)?.name, fallback: (cc) => `Reflector ${idx + 1}`, set: (cc, v, o) => setReflectorName(store, rid, v, o) }),
+      textField({ key: 'refl-name', label: 'Name', maxLength: NAME_LIMITS.reflector, get: (cc) => R(cc)?.name, fallback: (cc) => `Reflector ${idx + 1}`, set: (cc, v, o) => setReflectorName(store, rid, v, o) }),
       selectField({
         key: 'refl-mat', label: 'Material', options: Object.entries(MATERIALS).map(([id, m]) => [id, m.name]),
         get: (cc) => R(cc)?.material, set: (cc, v) => setPath(store, `${base}.material`, v),

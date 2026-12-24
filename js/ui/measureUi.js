@@ -1,6 +1,7 @@
 // Walk-test calibration GUI helpers (pure, no DOM): delta classes with words, row and summary text, calibration cards, the delta chart layout and a
 // cached compareMeasurements (the plan redraws every frame while a walk runs; each comparison solves one link per point).
 import { compareMeasurements, NEEDED_IMPROVEMENT_DB } from '../model/measurements.js';
+import { surroundingsKey } from '../model/scene-key.js';
 
 export const OK_DB = 2, HIGH_DB = 6;
 /** Diverging palette: measured stronger than predicted = blue, weaker = orange, close = grey. Always paired with a text word. */
@@ -104,7 +105,7 @@ export function chartLayout(scene, cmp, mode, w, h, pad = { l: 52, r: 16, t: 28,
 let cache = { scene: null, sig: null, val: null, at: 0 };
 /** The parts of a scene that change a comparison. The venue underlay and other big, unrelated fields are left out of the key. */
 export function measureSignature(scene) {
-  try { return JSON.stringify([scene.measurements, scene.links, scene.environment, scene.reflectors, scene.noiseSources]); } catch { return null; }
+  try { return surroundingsKey(scene) + JSON.stringify([scene.measurements, scene.links]); } catch { return null; }
 }
 /**
  * compareMeasurements memoised by scene identity, then by a content signature (the walk replaces the scene object every frame).

@@ -1,6 +1,7 @@
 // Antenna diversity: two-antenna Rx, switching / true / ratio combining. Pure module (no DOM).
 
 import { solveLink, wavelengthM } from './rf.js';
+import { absolutePos } from './floor.js';
 
 let PARAMS = {};
 try { PARAMS = await import('./rx-params.js'); } catch { PARAMS = {}; }
@@ -92,8 +93,8 @@ export function solveDiversity(scene, link) {
   // Own cable run for antenna B (mic links: the chain sits between the receive antennas and the receiver). null/absent = same chain as A.
   // IEM links have their chain on the transmit side, so antennaB.chain has no meaning there and is ignored.
   if (link.kind !== 'iem' && Array.isArray(ab.chain)) copy.chain = JSON.parse(JSON.stringify(ab.chain));
-  const bPos = copy.rx.pos;
-  const spacingM = Math.hypot(bPos.x - link.rx.pos.x, bPos.y - link.rx.pos.y, (bPos.z || 0) - (link.rx.pos.z || 0));
+  const pa = absolutePos(scene, link.rx.pos), pb = absolutePos(scene, copy.rx.pos); // heights are above the local floor
+  const spacingM = Math.hypot(pb.x - pa.x, pb.y - pa.y, (pb.z || 0) - (pa.z || 0));
   const spacingLambda = spacingM / wavelengthM(link.freqMHz);
   // spacingWarning: antennas closer than 0.3 lambda see correlated fades, little diversity gain is possible.
   return { a, b: solveLink(scene, copy), spacingM, spacingLambda, spacingWarning: spacingLambda < MIN_SPACING_LAMBDA };

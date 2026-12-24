@@ -333,14 +333,14 @@ export function frontEndImd(scene, rxPoint, orders = [3, 5]) {
  * Second and fourth order products of the transmitter tones in the receiver front end (or the shared booster ahead of it), from
  * scene.imd.iip2Dbm (default 30 dBm, assumed), iip4Dbm (default iip2 + 15), bands [{ name, loMHz, hiMHz }] (other bands the system uses),
  * filterBefore / filterAfter { passLoMHz, passHiMHz, rejectionDb } (a bandpass ahead of / behind the nonlinear stage). The wanted channel is the
- * first link's frequency. Tone levels are those at the antenna terminals when imd.rxChain exists (a booster is the nonlinear stage) else at the
+ * frequency of the receiver's link (imd.rxLinkId, else the first link). Tone levels are those at the antenna terminals when imd.rxChain exists (a booster is the nonlinear stage) else at the
  * receiver input. `harmonics` are the second harmonics the transmitters radiate (tx.h2Dbc default 50 dB, tx.harmonicFilterDb), arriving with the
  * fundamental's level minus 6 dB of extra path loss. Needs at least one transmitter for harmonics and two for products.
  */
 export function evenOrderImd(scene, rxPoint) {
   const tx = txOf(scene);
   const { imd } = imdOf(scene);
-  const link = (scene.links || [])[0];
+  const link = rxLinkOf(scene);
   const wanted = link ? { freqMHz: link.freqMHz, bwKHz: bwKHz(scene) } : null;
   const bands = Array.isArray(imd.bands) ? imd.bands : [];
   const lv = tx.length ? toneLevels(scene, rxPoint) : [];

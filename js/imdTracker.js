@@ -8,6 +8,7 @@
 //   imd.desenseFor(link, scene)   that rise in dB (0 when the demo is off or the link's frequency is not one of the channels)
 // The whole computation is a few dozen products, cheap enough to run while dragging.
 import { frontEndImd, txReverseImd, pimImd, noiseFloor, coordinationCheck, spectrum, sweepDistance, resolveImd, imdTransmitters, imdPerBodypack } from './model/imd.js';
+import { surroundingsKey } from './model/scene-key.js';
 
 export const DEBOUNCE_MS = 100;
 
@@ -46,7 +47,7 @@ export function createImdTracker({
   let store = null, off = null, timer = null, lastSig = null;
   let memoKey = null, memoNoise = null;
 
-  const sigOf = (scene) => JSON.stringify([scene.imd, scene.imd && scene.imd.fromRack ? [scene.rack, (scene.links || []).map((l) => l && [l.freqMHz, l.kind, l.name, l.txOf, l.tx, l.rx && l.rx.pos])] : 0, (scene.links || []).map((l) => l && l.rx && l.rx.antenna)]);
+  const sigOf = (scene) => surroundingsKey(scene) + JSON.stringify([scene.imd, scene.imd && scene.imd.fromRack ? [scene.rack, (scene.links || []).map((l) => l && [l.freqMHz, l.kind, l.name, l.txOf, l.tx, l.rx && l.rx.pos])] : 0, (scene.links || []).map((l) => l && l.rx && [l.id, l.rx.antenna, l.rx.rxPreset, l.rx.overload])]);
   const emit = () => { for (const cb of [...subs]) cb(state); };
 
   function compute() {

@@ -61,7 +61,8 @@ export function createMpxTracker({ stateFn = mpxState, configFn = mpxConfig } = 
     install(squelchTracker) {
       squelchTracker.setMpxProvider(compute);
       const off = squelchTracker.subscribe(() => this.flush());
-      return () => { squelchTracker.setMpxProvider(null); off(); };
+      const offLoad = squelchTracker.onLoad?.(() => states.clear());
+      return () => { squelchTracker.setMpxProvider(null); off(); offLoad?.(); };
     },
   };
 }

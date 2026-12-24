@@ -4,7 +4,7 @@
 import { getLinkFocus, setLinkFocus, subscribeLinkFocus, linkIdOfItem } from './linkFocus.js';
 import { createViewport, shouldRefit } from './viewport.js';
 import {
-  createCanvasHost, activeLink, findItem, selectableIds, solveCached, fmtLen, fmtDb, fmtDbm, statusColor,
+  createCanvasHost, activeLink, findItem, endOwner, findEditable, selectableIds, solveCached, fmtLen, fmtDb, fmtDbm, statusColor,
   drawGrid, drawScaleBar, haloText, setFont, readTheme, inkAlpha, strokeHatchRect, clamp, round2, DEG,
 } from './util.js';
 import { attachInteraction } from './interact.js';
@@ -14,7 +14,7 @@ import { squelch } from '../squelchTracker.js';
 import { gateOf, drawSquelchLed, rxInfo, drawActiveRing, drawOverloadHalo } from './squelchUi.js';
 import { rxState } from '../rxTracker.js';
 import { coverage } from '../coverageTracker.js';
-import { createHeatmap, drawHeatLegend, drawZones, drawBranches, drawImd, drawPlatforms, drawElevationLegend, createLabelPlacer } from './planOverlay.js';
+import { createHeatmap, drawHeatLegend, drawZones, drawBranches, drawImd, drawPlatforms, drawElevationLegend, elevationLegendBottom, createLabelPlacer } from './planOverlay.js';
 import { covView, subscribeCovView } from './coverageUi.js';
 import { imd } from '../imdTracker.js';
 import { getRipples } from './ripples.js';
@@ -32,7 +32,7 @@ import { drawAreas } from './areasDraw.js';
 import { drawCrowds } from './crowdDraw.js';
 import { crowdAria, polygonSetPoint } from '../ui/crowdUi.js';
 import { updateCrowd, moveCrowd } from '../actionsAreas.js';
-import { drawPeoplePlan, collapsedPeople } from './peopleDraw.js';
+import { drawPeoplePlan, collapsedPeople, syncPersonOffset } from './peopleDraw.js';
 import { isLocked } from '../model/lock.js';
 import { drawLockBadges, toggleSelectionLock } from './lockDraw.js';
 import { drawNoiseSources } from './noiseDraw.js';
@@ -41,7 +41,7 @@ import { drawMeasurementsPlan, drawPlaceBanner } from './measureDraw.js';
 import { isPlacing, placeMessage, pickPlace, cancelPlace, subscribePlace } from './placeMode.js';
 import { moveNoiseSource } from '../actionsAreas.js';
 import { movePerson } from '../actions.js';
-import { offsetFromPack, linkOwners } from '../model/people.js';
+import { linkOwners } from '../model/people.js';
 import { updateOverheadPanel } from '../actionsAreas.js';
 import { setRackAntenna } from '../actionsRack.js';
 import { unattachedAntennas, feedAntenna } from '../model/rack.js';
@@ -145,8 +145,9 @@ export function createPlanView(canvas, store) {
       if (cov.fineGrid) heatFine(ctx, vp, cov.fineGrid, th, opts);
     }
 
-    if (link0) drawWallNoise(ctx, th, vp, scene, link0, solveCached(scene, link0), w, h);
-    if (link0) drawFresnelPlan(ctx, th, vp, scene, link0, w);
+    const noteY = elevationLegendBottom(scene, w); // right-hand notes start under the elevation legend
+    if (link0) drawWallNoise(ctx, th, vp, scene, link0, solveCached(scene, link0), w, h, Math.max(36, noteY + 16));
+    if (link0 && scene.links.includes(link0) && endPlaced(scene, link0, 'tx') && endPlaced(scene, link0, 'rx')) drawFresnelPlan(ctx, th, vp, scene, link0, w, Math.max(54, noteY + (noteY ? 34 : 0)));
 
     // ripples (wavefronts) under the walls and icons
     rip.drawPlan(ctx, th, vp, scene, w, h, link0);
@@ -446,7 +447,7 @@ export function createPlanView(canvas, store) {
         d = inPoly(hd.poly, sx, sy) ? 30 : Infinity;
       } else d = Math.hypot(sx - hd.sx, sy - hd.sy);
       const lim = (hd.poly ? 30 : hd.seg ? 9 : hd.r) * k;
-      if (d <= lim && d - (hd.pri ? 4 : 0) < bd) { best = hd; bd = d - (hd.pri ? 4 : 0); }
+      if (d <= lim && (d - (hd.pri ? 4 : 0) < bd || (hd.poly && best && best.kind === hd.kind) /* stacked platforms: the last one drawn is on top */)) { best = hd; bd = d - (hd.pri ? 4 : 0); }
     }
     return best;
   }
@@ -556,7 +557,8 @@ export function createPlanView(canvas, store) {
       const bd = bounds(s.stage);
       const cx = (v) => round2(clamp(v, bd.x0, bd.x1)), cy = (v) => round2(clamp(v, bd.y0, bd.y1));
       if (hd.kind === 'tx' || hd.kind === 'rx') {
-        const l = s.links.find((q) => q.id === hd.linkId); if (!l) return;
+        const l0 = s.links.find((q) => q.id === hd.linkId); if (!l0) return;
+        const l = endOwner(s, l0, hd.kind);
         l[hd.kind].pos.x = cx(target.x); l[hd.kind].pos.y = cy(target.y);
         syncPersonOffset(s, l);
       } else if (hd.kind === 'rxB') {
@@ -564,7 +566,7 @@ export function createPlanView(canvas, store) {
         b.pos = { ...b.pos, x: cx(target.x), y: cy(target.y) };
       } else if (hd.kind === 'txRot' || hd.kind === 'rxRot') {
         const l = s.links.find((q) => q.id === hd.linkId); if (!l) return;
-        const e = l[hd.kind.slice(0, 2)];
+        const role = hd.kind.slice(0, 2), e = endOwner(s, l, role)[role];
         const az = Math.atan2(ptr.x - e.pos.x, ptr.y - e.pos.y) / DEG;
         e.antenna.orientation.az = Math.round((az + 360) % 360);
       } else {
@@ -572,21 +574,15 @@ export function createPlanView(canvas, store) {
         if (hd.kind === 'refP1') { r.p1.x = cx(target.x); r.p1.y = cy(target.y); }
         else if (hd.kind === 'refP2') { r.p2.x = cx(target.x); r.p2.y = cy(target.y); }
         else {
-          const dx = target.x - state.startW.x, dy = target.y - state.startW.y;
-          r.p1 = { x: cx(state.p1.x + dx), y: cy(state.p1.y + dy) }; r.p2 = { x: cx(state.p2.x + dx), y: cy(state.p2.y + dy) };
+          // limit the shift, not each end, so the wall keeps its length and angle at the edge of the placement area
+          const shift = (d, a, b, lo, hi) => { const l = lo - Math.min(a, b), h = hi - Math.max(a, b); return l > h ? 0 : clamp(d, l, h); };
+          const dx = shift(target.x - state.startW.x, state.p1.x, state.p2.x, bd.x0, bd.x1), dy = shift(target.y - state.startW.y, state.p1.y, state.p2.y, bd.y0, bd.y1);
+          r.p1 = { x: round2(state.p1.x + dx), y: round2(state.p1.y + dy) }; r.p2 = { x: round2(state.p2.x + dx), y: round2(state.p2.y + dy) };
         }
       }
     }, { coalesce: state.key });
   }
 
-  /** A dragged pack changes its owner's stored offset, so a later group move keeps the new arrangement. */
-  function syncPersonOffset(s, link) {
-    const o = linkOwners(s.people, s.links).get(link.id); if (!o) return;
-    const person = s.people.find((q) => q.id === o.personId); if (!person || !person.pos) return;
-    const e = o.which === 'iem' ? link.rx : link.tx;
-    if (o.extra) { (person.extraOffsets || (person.extraOffsets = {}))[link.id] = offsetFromPack(person, e.pos); return; } // a dragged backup pack updates its own offset
-    person[o.which === 'iem' ? 'iemOffset' : 'micOffset'] = offsetFromPack(person, e.pos);
-  }
   function nudge(dx, dy, big) {
     const id = store.getSelection(); const f = findItem(store.getScene(), id);
     if (!f) { cycle(1); return; } // nothing selected yet: the first arrow press selects the first item
@@ -608,9 +604,9 @@ export function createPlanView(canvas, store) {
       return;
     }
     store.update((s) => {
-      const g = findItem(s, id), bd = bounds(s.stage);
+      const g = findEditable(s, id), bd = bounds(s.stage);
       if (!g) return;
-      if (g.type === 'tx' || g.type === 'rx' || g.type === 'branch') { g.item.pos.x = round2(clamp(g.item.pos.x + dx * step, bd.x0, bd.x1)); g.item.pos.y = round2(clamp(g.item.pos.y + dy * step, bd.y0, bd.y1)); }
+      if (g.type === 'tx' || g.type === 'rx' || g.type === 'branch') { g.item.pos.x = round2(clamp(g.item.pos.x + dx * step, bd.x0, bd.x1)); g.item.pos.y = round2(clamp(g.item.pos.y + dy * step, bd.y0, bd.y1)); if (g.type !== 'branch') syncPersonOffset(s, g.link); }
       else if (g.type === 'reflector') for (const p of [g.item.p1, g.item.p2]) { p.x = round2(p.x + dx * step); p.y = round2(p.y + dy * step); }
       else if (g.type === 'platform' || g.type === 'panel') { g.item.x = round2(g.item.x + dx * step); g.item.y = round2(g.item.y + dy * step); }
     }, { coalesce: `plan-nudge-${id}` });
@@ -631,7 +627,7 @@ export function createPlanView(canvas, store) {
     if (f.type !== 'tx' && f.type !== 'rx') return;
     if (!dAz) return;
     const step = big ? 15 : 5;
-    store.update((s) => { const g = findItem(s, id); if (g) { const o = g.item.antenna.orientation || (g.item.antenna.orientation = { az: 0, el: 0 }); o.az = Math.round(((o.az + dAz * step) % 360 + 360) % 360); } }, { coalesce: `plan-rot-${id}` });
+    store.update((s) => { const g = findEditable(s, id); if (g) { const o = g.item.antenna.orientation || (g.item.antenna.orientation = { az: 0, el: 0 }); o.az = Math.round(((o.az + dAz * step) % 360 + 360) % 360); } }, { coalesce: `plan-rot-${id}` });
     const g = findItem(store.getScene(), id);
     announce(`${g.item.name} aimed at azimuth ${g.item.antenna.orientation.az} degrees`, { key: 'rot', delay: 350 });
   }

@@ -118,6 +118,18 @@ export function findItem(scene, id) {
   for (const n of scene.noiseSources || []) if (n.id === id) return { type: 'noise', item: n };
   return null;
 }
+/** The link whose end is really edited: an extra receiver copies its transmitter from another link, and a shared receive antenna belongs to its source link, so an edit on the copy would be undone. */
+export function endOwner(scene, link, role) {
+  const id = role === 'tx' ? link.txOf : link.rx.sharedAntennaOf;
+  return (id !== undefined && (scene.links || []).find((q) => q.id === id)) || link;
+}
+/** findItem for editing: a copied tx or rx end resolves to the original one. */
+export function findEditable(scene, id) {
+  const f = findItem(scene, id);
+  if (!f || (f.type !== 'tx' && f.type !== 'rx')) return f;
+  const link = endOwner(scene, f.link, f.type);
+  return { type: f.type, link, item: link[f.type] };
+}
 let blank = null;
 /** A stand-in link for an empty plan (not part of any scene) so panels that need one keep working; its name is empty. */
 export const blankLink = () => blank || (blank = Object.assign(createDefaultLink('mic'), { name: '', id: 'blank-link' }));

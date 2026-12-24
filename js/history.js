@@ -89,7 +89,7 @@ export function createHistory({
       cableLossADb: rx && rx.diversity ? rx.diversity.cableLossADb : NaN,
       cableLossBDb: rx && rx.diversity ? rx.diversity.cableLossBDb : NaN,
       active: rx && rx.diversity ? rx.diversity.active : 'A',
-      switched: !!(rx && rx.diversity && rx.diversity.switchCount !== (lastSwitch.get(link.id) ?? rx.diversity.switchCount)),
+      switched: !!(rx && rx.diversity && rx.diversity.switchCount > (lastSwitch.get(link.id) ?? rx.diversity.switchCount)),
       overloadLevel: rx ? rx.overload.level : 'ok',
       compressionDb: rx ? rx.overload.compressionDb : 0,
       distortionPct: rx ? rx.overload.distortionPct : 0,
@@ -139,7 +139,7 @@ export function createHistory({
         const st = tracker.get(link.id);
         if (st) record(link, st, t, scene);
       }
-      for (const id of [...buffers.keys()]) if (!ids.has(id)) { buffers.delete(id); sources.delete(id); }
+      for (const id of [...buffers.keys()]) if (!ids.has(id)) { buffers.delete(id); sources.delete(id); lastSwitch.delete(id); }
     },
     get(linkId, seconds = 30) {
       const buf = buffers.get(linkId) || [];
@@ -148,7 +148,7 @@ export function createHistory({
       while (i < buf.length && buf[i].t < cutoff) i++;
       return buf.slice(i);
     },
-    clear() { buffers.clear(); },
+    clear() { buffers.clear(); lastSwitch.clear(); },
     subscribe(cb) { subs.add(cb); return () => subs.delete(cb); },
     /** Start timed sampling (browser). Options let tests inject timers. */
     attach(store, tracker, { setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout, isHidden } = {}) {

@@ -33,12 +33,12 @@ export function createSquelchTracker() {
   let lastScene = null;
   const states = new Map(); // linkId -> { open, carrierOpen, reason, levelDbm, rxPowerDbm, headroomDb, sagDb, mpx, rx, telemetry }
   const subs = new Set();
+  const loadSubs = new Set();
   let off = null;
 
-  function recompute(scene) {
+  function recompute(scene, changed = false) {
     lastScene = scene;
     const seen = new Set();
-    let changed = false;
     for (const link of scene.links) {
       seen.add(link.id);
       let sagDb = 0;
@@ -99,13 +99,22 @@ export function createSquelchTracker() {
     setTelemetryProvider(fn) { telemetryProvider = fn || null; },
     setDigitalProvider(fn) { digitalProvider = fn || null; },
     setDesenseProvider(fn) { desenseProvider = fn || null; },
+    /** cb() runs when a whole scene is loaded, before it is worked out: trackers drop their per-link state. Returns an unsubscribe function. */
+    onLoad(cb) { loadSubs.add(cb); return () => loadSubs.delete(cb); },
     /** Recompute from the last seen scene (for time-driven inputs such as the battery). */
     refresh() { if (lastScene) recompute(lastScene); },
     /** Start following a store (replaces any previous one). Returns a detach function. */
     attach(store) {
       if (off) off();
       states.clear();
-      off = store.subscribe((scene, info) => { if (info.type !== 'selection') recompute(scene); });
+      off = store.subscribe((scene, info) => {
+        if (info.type === 'selection') return;
+        if (!info.loaded) { recompute(scene); return; }
+        const had = states.size > 0;
+        states.clear(); // another scene: no gate state, battery or latch is carried over, even when the link ids are the same
+        for (const cb of [...loadSubs]) cb();
+        recompute(scene, had);
+      });
       recompute(store.getScene());
       return () => { if (off) off(); off = null; };
     },

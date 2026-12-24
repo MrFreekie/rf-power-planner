@@ -157,7 +157,7 @@ export function drawBranches(ctx, th, vp, link, handles, tag = true) {
     let loss = NaN;
     try { loss = chainLossDb(b.chain || [], link.freqMHz); } catch { /* unknown cable */ }
     ctx.fillStyle = th.ink; ctx.beginPath(); ctx.arc(p.x - 13, p.y - 13, 8, 0, Math.PI * 2); ctx.fill();
-    haloText(ctx, th, String(i + 1), p.x - 13, p.y - 9, { align: 'center', px: 11, weight: '700', color: th.paper });
+    setFont(ctx, th, 11, '700'); ctx.fillStyle = th.paper; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText(String(i + 1), p.x - 13, p.y - 9); // no halo: it would be the number's own colour
     if (tag && Number.isFinite(loss)) haloText(ctx, th, `${loss < 0 ? '+' : '−'}${Math.abs(loss).toFixed(1)} dB`, p.x + 14, p.y - 12, { px: 11, color: th.inkSoft });
   });
 }
@@ -294,6 +294,12 @@ export function drawPlatforms(ctx, th, vp, scene, sel, handles, lengthUnit = 'm'
       handles.push({ kind: 'platRot', itemId: p.id, sx: tip.x, sy: tip.y, r: 12, pri: 2 });
     }
   }
+}
+
+/** Bottom edge (px) of the elevation legend box, 0 when there is none; the notes at the right edge start below it. */
+export function elevationLegendBottom(scene, w) {
+  const deck = scene.stage && scene.stage.heightM ? 1 : 0, n = (scene.platforms || []).length, cap = w < 520 ? 2 : 4;
+  return n || deck ? (w < 520 ? 20 : 8) + 18 + 15 * (1 + deck + Math.min(n, cap) + (n > cap ? 1 : 0)) : 0;
 }
 
 /** Small elevation legend: deck and platform tops, lowest first. */

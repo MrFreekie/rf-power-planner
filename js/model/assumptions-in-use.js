@@ -115,15 +115,6 @@ function itemsForLink(scene, link, res) {
       fix: 'A transmit-and-receive test across the actual wall at the show frequency.',
     });
   }
-  const audDb = maxOf('crowdLossDb');
-  if (audDb > 0.05) {
-    add({
-      id: 'audience-loss', label: 'Audience absorption', value: `${fmt(audDb)} dB`, flag: 'U', sensitivityDb: r1(Math.min(audDb, Math.max(2, 0.5 * audDb))), effectDb: r1(audDb),
-      effect: `A crowd on the path is assumed to absorb ${fmt(audDb)} dB (a fixed figure per metre of crowd, capped). Real absorption depends on crowd density, clothing and height of the antennas.`,
-      fix: 'A measured crowd-loss trial at the venue, or a published crowd-attenuation survey at the carrier frequency.',
-    });
-  }
-
   const crowdDb = maxOf('crowdLossDb');
   if (crowdDb > 0.05) {
     add({

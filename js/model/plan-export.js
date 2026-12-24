@@ -116,7 +116,8 @@ export function planSummary(scene, { projectName, date } = {}) {
  */
 export function coordinationSummary(scene, opts = {}) {
   const extra = new Set(extraImdTransmitters(scene).map((t) => t.id));
-  const items = projectFrequencies(scene).filter((f) => f.source !== 'noise' && (f.source !== 'imd' || extra.has(f.id))); // a link's own transmitter in the imd list is one frequency, not two
+  const extraRx = new Set(((scene && scene.links) || []).filter((l) => l.txOf !== undefined).map((l) => l.id)); // an extra receiver hears another link's transmitter: no carrier of its own
+  const items = projectFrequencies(scene).filter((f) => !(f.source === 'link' && extraRx.has(f.id)) && f.source !== 'noise' && (f.source !== 'imd' || extra.has(f.id))); // a link's own transmitter in the imd list is one frequency, not two
   const freqs = items.map((f) => f.freqMHz);
   const sorted = [...freqs].sort((a, b) => a - b);
   let minSpacingKHz = null;

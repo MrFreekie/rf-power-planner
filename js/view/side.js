@@ -4,7 +4,7 @@
 import { createViewport } from './viewport.js';
 import { chordSpan } from './platformGeom.js';
 import {
-  createCanvasHost, activeLink, findItem, selectableIds, solveCached, fmtLen, fmtDb, statusColor,
+  createCanvasHost, activeLink, findItem, endOwner, findEditable, selectableIds, solveCached, fmtLen, fmtDb, statusColor,
   drawGrid, drawScaleBar, haloText, setFont, strokeHatchRect, clamp, round2, DEG, readTheme,
 } from './util.js';
 import { attachInteraction } from './interact.js';
@@ -12,7 +12,7 @@ import { crowdParams } from '../model/crowd.js';
 import { tracePaths, antennaFrame } from '../model/rf.js';
 import { tiltFromPointer, stepTilt, tiltText, tiltHandleLength, placeLabel, TILT_COARSE_STEP, TILT_FINE_STEP, pitchOf, pitchWord, isRingAntenna } from '../ui/antennaFields.js';
 import { drawTiltGauge, tiltForPointer } from './tiltGauge.js';
-import { drawPersonSide } from './peopleDraw.js';
+import { drawPersonSide, syncPersonOffset } from './peopleDraw.js';
 import { isLocked } from '../model/lock.js';
 import { drawLockBadges, toggleSelectionLock } from './lockDraw.js';
 import { linkOwners } from '../model/people.js';
@@ -41,7 +41,7 @@ export function createSideView(canvas, store) {
     const link = activeLink(store.getScene(), store.getSelection());
     if (!link) return null;
     const save = { px: vp.pxPerM, ox: vp.origin.x, oy: vp.origin.y, user: userView, sig, hs: handles };
-    layout(w, h, link, niceRange(geom(link).D + 1));
+    layout(w, h, link, niceRange(farthestS(link) + 1));
     userView = true; sig = fitSig(link); // keep draw() from refitting to the live canvas size
     const { c, ctx } = makeSnapshotCanvas(w, h);
     const ripOn = rip.settings.on; rip.settings.on = false; // clean sheet: no animated rings in the print
@@ -65,26 +65,32 @@ export function createSideView(canvas, store) {
     return Math.ceil(v / 1000) * 1000;
   }
   let rangeM = 0;
-  /** Visible slice length: current distance rounded up to a nice step; while walking it only grows, with some lookahead. */
+  /** Position of receive antenna B when diversity is on, else null: the fit keeps it in view as well. */
+  const antB = (link) => rxInfo(link).B?.pos || null;
+  const farthestS = (link) => { const g = geom(link), b = antB(link); return Math.max(g.D, b ? g.sOf(b) : 0); };
+  /** Room (metres, in nice steps) kept to the left of the stationary antenna for an antenna B further than a metre behind it. */
+  const backRoom = (link) => { const b = antB(link), s = b ? -geom(link).sOf(b) : 0; return s > 1 ? niceRange(s) : 0; };
+  /** Visible slice length: current distance (or antenna B, when that is further out) rounded up to a nice step; while walking it only grows, with some lookahead. */
   function wantRange(link) {
-    const { D } = geom(link);
+    const D = farthestS(link);
     if (isWalking()) return Math.max(rangeM, niceRange(D * 1.25 + 1));
     return niceRange(D + 1);
   }
   /** Place the viewport: static antenna at a fixed pixel column, scale set by the visible range. */
   function layout(w, h, link, range) {
-    const zt = zTop(link);
+    const zt = zTop(link), back = backRoom(link);
     const left = w < 520 ? 56 : 70, right = 24;
-    const px = Math.min(Math.max((w - left - right) / Math.max(range, 1), 0.005), 600);
+    const px = Math.min(Math.max((w - left - right) / Math.max(range + back, 1), 0.005), 600);
     const pxY = Math.max(h - 88, 40) / (zt + 0.9); // a very short pane keeps a usable scale instead of collapsing to the floor
     vp.pxPerM = Math.min(px, Math.max(pxY, 0.005), 600);
-    vp.origin.x = left;
+    vp.origin.x = left + back * vp.pxPerM;
     vp.origin.y = h / 2 - ((-zt + 0.9) / 2) * vp.pxPerM;
   }
   const flAt = (pos) => floorHeightAt(store.getScene(), pos.x, pos.y);
   const zTop = (link) => {
+    const b = antB(link);
     const c = store.getScene().ceiling, ch = c && c.enabled !== false && Number.isFinite(c.heightM) ? Math.min(c.heightM, 25) : 0; // a ceiling stays in view
-    return Math.max(3.2, ch + 0.4, Math.ceil(Math.max(link.tx.pos.z + flAt(link.tx.pos), link.rx.pos.z + flAt(link.rx.pos)) + 0.3)) + 0.3;
+    return Math.max(3.2, ch + 0.4, Math.ceil(Math.max(link.tx.pos.z + flAt(link.tx.pos), link.rx.pos.z + flAt(link.rx.pos), b ? b.z + flAt(b) : 0) + 0.3)) + 0.3;
   };
 
   function fit(w = host.width, h = host.height) {
@@ -96,7 +102,7 @@ export function createSideView(canvas, store) {
     userView = false;
     host.invalidate();
   }
-  const fitSig = (link) => `${link.id}|${wantRange(link)}|${zTop(link)}`;
+  const fitSig = (link) => `${link.id}|${wantRange(link)}|${backRoom(link)}|${zTop(link)}`;
 
   function draw(ctx, w, h, th) {
     const scene = store.getScene(), sel = store.getSelection(), link = activeLink(scene, sel);
@@ -207,7 +213,7 @@ export function createSideView(canvas, store) {
         const bounce = p.points.find((q, i) => i > 0 && i < p.points.length - 1) || midPoint(p.points);
         const bs = proj(bounce);
         ctx.fillStyle = th.ink; ctx.beginPath(); ctx.arc(bs.x, bs.y, 3, 0, Math.PI * 2); ctx.fill();
-        const run = Math.hypot(bounce.x - link.tx.pos.x, bounce.y - link.tx.pos.y), graze = Math.atan2(link.tx.pos.z, Math.max(run, 1e-6)) / DEG;
+        const run = Math.hypot(bounce.x - link.tx.pos.x, bounce.y - link.tx.pos.y), graze = Math.atan2(p.points[0].z - bounce.z, Math.max(run, 1e-6)) / DEG; // absolute heights: the transmitter may stand on a platform
         haloText(ctx, th, `floor${rel != null ? ' ' + fmtDb(rel) : ''}  ∠${graze.toFixed(0)}°`, bs.x, bs.y + 18, { align: 'center', color: th.inkSoft });
       }
     }
@@ -328,6 +334,7 @@ export function createSideView(canvas, store) {
     }
     return best;
   }
+  const ownerId = (linkId, role) => { const sc = store.getScene(), l = sc.links.find((q) => q.id === linkId); return l ? endOwner(sc, l, role).id : linkId; };
   function dragMove(hd, ptr, target, state) {
     if (hd.kind === 'tiltB') {
       tiltDrag = 'B' + hd.itemId;
@@ -345,21 +352,21 @@ export function createSideView(canvas, store) {
       // the drawn tip follows the pointer (solved against the antenna frame); 1 degree resolution, Shift snaps to 5
       const tilt = tiltForPointer(hd.ant, hd.u, ptr.x - hd.wx, -(ptr.y - hd.wy), shiftDown ? TILT_COARSE_STEP : TILT_FINE_STEP);
       if (tilt === null) return;
-      setAntennaPitch(store, hd.linkId, hd.role, tilt, { coalesce: state.key });
+      setAntennaPitch(store, ownerId(hd.linkId, hd.role), hd.role, tilt, { coalesce: state.key });
       announce(`${hd.role === 'tx' ? 'Transmit' : 'Receive'} antenna ${pitchWord(hd.ant)} ${tilt} degrees`, { key: 'tilt', delay: 350 });
       host.invalidate();
       return;
     }
     if (hd.kind !== 'tx' && hd.kind !== 'rx') return;
     const z = round2(clamp(-target.y - (hd.fl || 0), 0, 5));
-    store.update((s) => { const l = s.links.find((q) => q.id === hd.linkId); if (l) l[hd.kind].pos.z = z; }, { coalesce: state.key });
+    store.update((s) => { const l = s.links.find((q) => q.id === hd.linkId); if (l) { const o = endOwner(s, l, hd.kind); o[hd.kind].pos.z = z; syncPersonOffset(s, o); } }, { coalesce: state.key });
   }
   function nudge(dx, dy, big) {
     const id = store.getSelection(), f = findItem(store.getScene(), id);
     if (!f) { cycle(1); return; }
     if ((f.type !== 'tx' && f.type !== 'rx') || !dy) return;
     if (f.item.locked === true) { announce(`${f.item.name} is position-locked`, { key: 'move', delay: 350 }); return; }
-    store.update((s) => { const g = findItem(s, id); g.item.pos.z = round2(clamp(g.item.pos.z - dy * (big ? 0.5 : 0.05), 0, 5)); }, { coalesce: `side-nudge-${id}` });
+    store.update((s) => { const g = findEditable(s, id); g.item.pos.z = round2(clamp(g.item.pos.z - dy * (big ? 0.5 : 0.05), 0, 5)); syncPersonOffset(s, g.link); }, { coalesce: `side-nudge-${id}` });
     const g = findItem(store.getScene(), id);
     announce(`${g.item.name} height ${g.item.pos.z.toFixed(2)} m`, { key: 'move', delay: 350 });
   }
@@ -368,7 +375,7 @@ export function createSideView(canvas, store) {
     if (!f) { cycle(1); return; }
     if ((f.type !== 'tx' && f.type !== 'rx') || !dEl) return;
     const d = -dEl; // arrow up = tilt up
-    store.update((sc) => { const g = findItem(sc, id); if (g) { const o = g.item.antenna.orientation || (g.item.antenna.orientation = { az: 0, el: 0 }); o.el = Math.round(clamp((o.el || 0) + d * (big ? 15 : 5), -90, 90)); } }, { coalesce: `side-rot-${id}` });
+    store.update((sc) => { const g = findEditable(sc, id); if (g) { const o = g.item.antenna.orientation || (g.item.antenna.orientation = { az: 0, el: 0 }); o.el = Math.round(clamp((o.el || 0) + d * (big ? 15 : 5), -90, 90)); } }, { coalesce: `side-rot-${id}` });
     const g = findItem(store.getScene(), id);
     announce(`${g.item.name} elevation ${g.item.antenna.orientation.el} degrees`, { key: 'rot', delay: 350 });
   }
@@ -385,7 +392,7 @@ export function createSideView(canvas, store) {
     const f = selectedEnd(); if (!f) return;
     const forB = bIsSelected(f), ant = antennaFor(f, forB), next = stepTilt(pitchOf(ant), dir, fine);
     if (forB) { if (ensureOwnAntennaB(store, f.link.id)) setAntennaPitch(store, f.link.id, 'antennaB', next, { coalesce: `side-tilt-B${f.item.id}` }); announce(`Antenna B ${pitchWord(ant)} ${tiltText(next)}`, { key: 'tilt', delay: 150 }); return; }
-    setAntennaPitch(store, f.link.id, f.role, next, { coalesce: `side-tilt-${f.item.id}` });
+    setAntennaPitch(store, ownerId(f.link.id, f.role), f.role, next, { coalesce: `side-tilt-${f.item.id}` });
     announce(`${f.item.name} ${pitchWord(ant)} ${tiltText(next)}`, { key: 'tilt', delay: 150 });
   }
   function tiltReset(itemId) { // End key, double-click or the reset button: level (0 degrees)
@@ -394,7 +401,7 @@ export function createSideView(canvas, store) {
     if (!f) return;
     const forB = bIsSelected(f), word = pitchWord(antennaFor(f, forB));
     if (forB) { if (ensureOwnAntennaB(store, f.link.id)) setAntennaPitch(store, f.link.id, 'antennaB', 0); announce(`Antenna B ${word} reset to 0 degrees`, { key: 'tilt', delay: 0 }); return; }
-    setAntennaPitch(store, f.link.id, f.role, 0);
+    setAntennaPitch(store, ownerId(f.link.id, f.role), f.role, 0);
     announce(`${f.item.name} ${word} reset to 0 degrees`, { key: 'tilt', delay: 0 });
   }
   function cycle(dir) {
@@ -403,7 +410,7 @@ export function createSideView(canvas, store) {
   }
 
   const detach = attachInteraction(canvas, vp, {
-    hitTest, isLocked: (hd) => (hd.kind === 'tx' || hd.kind === 'rx') && isLocked(store.getScene(), hd.itemId), dragStart: (hd) => { bSel = !!hd && (hd.kind === 'rxB' || hd.kind === 'tiltB'); return { key: `side-drag-${++dragCounter}` }; }, dragMove,
+    hitTest, isLocked: (hd) => (hd.kind === 'tx' || hd.kind === 'rx') && isLocked(store.getScene(), hd.itemId), dragStart: (hd) => { bSel = !!hd && (hd.kind === 'rxB' || hd.kind === 'tiltB'); syncReset(); host.invalidate(); return { key: `side-drag-${++dragCounter}` }; }, dragMove,
     select: (id) => store.select(id),
     hover: (hd) => { hoverKey = hd ? hd.kind + ':' + hd.itemId : null; host.invalidate(); },
     onView: () => { userView = true; host.invalidate(); },

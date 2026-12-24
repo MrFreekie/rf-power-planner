@@ -21,7 +21,7 @@ export function wallNoiseCells(scene, link, result, rect, cellM) {
   return out;
 }
 
-export function drawWallNoise(ctx, th, vp, scene, link, result, w, h) {
+export function drawWallNoise(ctx, th, vp, scene, link, result, w, h, noteY = 36) {
   if (!link || !result || !result.wallNoise) return;
   const a = vp.screenToWorld(0, 0), b = vp.screenToWorld(w, h);
   const rect = { x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) };
@@ -32,7 +32,7 @@ export function drawWallNoise(ctx, th, vp, scene, link, result, w, h) {
   const s = cellM * vp.pxPerM;
   ctx.save();
   for (const c of cache.cells) {
-    const p = vp.worldToScreen(c.x, c.y + cellM);
+    const p = vp.worldToScreen(c.x, c.y); // y grows down the screen, so the cell's min corner is its top left
     if (c.level === 2) { ctx.fillStyle = th.fail; ctx.globalAlpha = 0.22; ctx.fillRect(p.x, p.y, s, s); ctx.globalAlpha = 0.5; ctx.fillRect(p.x + s * 0.3, p.y + s * 0.3, s * 0.4, s * 0.4); }
     else if (c.level === 1) { ctx.fillStyle = th.marginal; ctx.globalAlpha = 0.28; ctx.fillRect(p.x, p.y, s, s); }
     else { ctx.fillStyle = th.marginal; ctx.globalAlpha = 0.1; ctx.fillRect(p.x, p.y, s, s); }
@@ -40,5 +40,5 @@ export function drawWallNoise(ctx, th, vp, scene, link, result, w, h) {
   ctx.restore();
   ctx.font = `600 12px ${th.font}`; ctx.textAlign = 'right'; ctx.textBaseline = 'alphabetic';
   const txt = 'Wall noise: red dot = 3+ dB above floor, amber = at floor';
-  ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = th.paper; ctx.strokeText(txt, w - 8, 36); ctx.fillStyle = th.ink; ctx.fillText(txt, w - 8, 36);
+  ctx.lineWidth = 4; ctx.lineJoin = 'round'; ctx.strokeStyle = th.paper; ctx.strokeText(txt, w - 8, noteY); ctx.fillStyle = th.ink; ctx.fillText(txt, w - 8, noteY);
 }

@@ -62,7 +62,7 @@ export function mountCoverage({ container, store }) {
   const sugNote = el('p', 'hint');
   container.append(h2, controls, prog, tableWrap, actions, hint, sugHead, sugNote, sugList);
 
-  let suggestFor = null, suggestions = [];
+  let suggestFor = null, suggestLink = null, suggestions = [];
 
   const selectedZone = () => (store.getScene().zones || []).find((z) => z.id === store.getSelection());
   bAdd.addEventListener('click', () => { addOrLimit(store, bAdd, 'zone', () => addZone(store)); });
@@ -75,12 +75,12 @@ export function mountCoverage({ container, store }) {
   bUnvert.addEventListener('click', () => { const z = selectedZone(); if (z) removeZonePoint(store, z.id, z.polygon.length - 1); });
 
   function runSuggest(zone, link) {
-    suggestFor = zone.id;
+    suggestFor = zone.id; suggestLink = link.id;
     sugNote.textContent = 'Working out suggestions...';
     setTimeout(() => {
       try {
         const sc = store.getScene();
-        suggestions = suggestFix(sc, link.id, zone.id, { mode: sc.coverage?.mode || 'coherent' });
+        suggestions = suggestFix(sc, link.id, zone.id, { mode: sc.coverage?.mode || 'power' });
         sugNote.textContent = suggestions.length ? `Ranked fixes for ${zone.name}:` : `No simple fix found for ${zone.name}.`;
       } catch { suggestions = []; sugNote.textContent = 'Could not compute suggestions.'; }
       render();
@@ -126,7 +126,7 @@ export function mountCoverage({ container, store }) {
         const dp = Math.round(s.deltaPassFraction * 100);
         li.append(el('span', null, `${s.description} (pass ${dp >= 0 ? '+' : ''}${dp} points, min ${s.deltaMinDb >= 0 ? '+' : ''}${s.deltaMinDb.toFixed(1)} dB) `));
         const ap = el('button', null, 'Apply'); ap.type = 'button';
-        ap.addEventListener('click', () => { applySuggestion(store, link.id, s); suggestions = []; suggestFor = null; render(); });
+        ap.addEventListener('click', () => { applySuggestion(store, suggestLink, s); suggestions = []; suggestFor = null; render(); });
         li.append(ap); sugList.append(li);
       }
     }

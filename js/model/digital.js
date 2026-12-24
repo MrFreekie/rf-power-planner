@@ -314,7 +314,7 @@ export function analogVsDigitalCurve(fromDb, toDb, n = 64, { analog = {}, digita
     let fer = 1;
     if (order) {
       const es = esN0Db(cnr, c);
-      fer = 1 - Math.pow(1 - postFecBer(berUncoded(order, es), c), c.frameBits);
+      fer = 1 - Math.pow(1 - postFecBer(berUncoded(order, es - (c.implLossDb || 0)), c), c.frameBits);
     }
     out.cnr.push(cnr);
     out.analogSnrDb.push(snr);

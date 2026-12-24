@@ -77,6 +77,11 @@ export function attachInteraction(canvas, vp, opts) {
     }
   }
 
+  function onLeave() { // the pointer went off the canvas: nothing is under it any more (during a drag the pointer is captured, so this waits for the release)
+    if (hoverKey === null) return;
+    hoverKey = null; opts.hover?.(null);
+  }
+
   function onUp(e) {
     const wasPan = mode === 'pan' && drag;
     if (wasPan && drag.moved < 4 && drag.button === 0) opts.select?.(null); // click on empty space deselects
@@ -120,7 +125,7 @@ export function attachInteraction(canvas, vp, opts) {
 
   const on = (t, ev, fn, o) => { t.addEventListener(ev, fn, o); return () => t.removeEventListener(ev, fn, o); };
   const offs = [
-    on(canvas, 'pointerdown', onDown), on(canvas, 'pointermove', onMove),
+    on(canvas, 'pointerdown', onDown), on(canvas, 'pointermove', onMove), on(canvas, 'pointerleave', onLeave),
     on(canvas, 'dblclick', (e) => { const p = local(e); opts.dblclick?.(opts.hitTest(p.x, p.y, false)); }),
     on(canvas, 'pointerup', onUp), on(canvas, 'pointercancel', onUp),
     on(canvas, 'wheel', onWheel, { passive: false }),

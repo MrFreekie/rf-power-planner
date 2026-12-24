@@ -28,7 +28,8 @@ export function zoneRequirement(scene, link, zone) {
   if (zone && Number.isFinite(zone.requiredMarginDb)) marginDb = zone.requiredMarginDb;
   else if (ZP.requiredLevelDbm) marginDb = ZP.requiredLevelDbm(squelchThresholdDbm) - squelchThresholdDbm;
   else marginDb = 15;
-  const envFade = (scene.environment && scene.environment.fadeMarginDb) || 0;
+  const own = link.kind === 'p2p' && link.p2p ? link.p2p.fadeMarginDb : undefined; // a point-to-point link's own fade margin replaces the scene one
+  const envFade = Number.isFinite(own) ? own : (scene.environment && scene.environment.fadeMarginDb) || 0;
   return { squelchThresholdDbm, marginDb, appliedMarginDb: Math.max(0, marginDb - envFade), requiredDbm: squelchThresholdDbm + marginDb };
 }
 

@@ -12,7 +12,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
   '.webmanifest': 'application/manifest+json' };
 
 // Never served, even locally: dot-folders and dot-files (.git, .claude), private notes and private test data.
-const DENIED = ['docs/lessons', 'docs/research', 'docs/agents', 'docs/contract.md', 'tests/private-venues', 'claude.md', 'claude.local.md'];
+const DENIED = ['docs/lessons', 'docs/research', 'docs/agents', 'docs/contract', 'docs/contract.md', 'tests/private-venues', 'claude.md', 'claude.local.md'];
 export function isDenied(rel) {
   const p = rel.split(sep).filter(Boolean).join('/').toLowerCase();
   if (p.split('/').some((seg) => seg.startsWith('.'))) return true;

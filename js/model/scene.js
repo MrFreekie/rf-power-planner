@@ -238,6 +238,11 @@ export function syncSharedTx(scene) {
     if (!src || src === l || (l.kind !== 'mic' && l.kind !== 'iem' && l.kind !== 'p2p') || src.kind !== l.kind || src.txOf !== undefined || !src.tx) { delete l.txOf; continue; }
     const own = l.tx && l.tx.id; l.freqMHz = src.freqMHz; l.tx = structuredClone(src.tx); if (own) l.tx.id = own; // the id stays unique
     if (l.kind === 'iem') l.chain = structuredClone(src.chain || []); // an extra bodypack hears the same rack-side path (combiner, cable, antenna)
+    if (l.kind === 'iem' && Array.isArray(src.branches)) { // ... and every other transmit antenna; the follower keeps its own branch ids
+      const was = Array.isArray(l.branches) ? l.branches : [];
+      l.branches = src.branches.map((b, i) => ({ ...structuredClone(b), id: (was[i] && was[i].id) || newId('br') }));
+      if (src.splitter === undefined) delete l.splitter; else l.splitter = structuredClone(src.splitter);
+    }
   }
   return scene;
 }
@@ -399,7 +404,7 @@ const nameErrors = (v, max, path, errors) => {
 const ID_RE = /^[A-Za-z0-9_.:-]+$/;
 /** A key or id that is safe to use as a lookup key: short, plain characters, and not an Object.prototype name. */
 export const isSafeId = (v) => typeof v === 'string' && v.length >= 1 && v.length <= SL.maxIdChars && ID_RE.test(v) && !(v in Object.prototype);
-const isFreq = (v) => v > 0 && v <= SL.maxFreqMHz;
+const isFreq = (v) => isNum(v) && v > 0 && v <= SL.maxFreqMHz;
 const isDbPos = (v) => isNum(v) && v >= 0 && v <= SL.maxDb;
 
 /** Generic shape guard: depth, node count, string length and prototype-pollution keys. Skips the venue (validateVenue checks it). */
@@ -508,7 +513,7 @@ function checkDesignBand(b, path, errors) {
 function checkAntenna(a, path, errors) {
   if (!isObj(a)) { errors.push(`${path} must be an object`); return; }
   if (!ANTENNA_TYPES.includes(a.type)) errors.push(`${path}.type invalid: ${a.type}`);
-  if (!isNum(a.gainDbi)) errors.push(`${path}.gainDbi must be a finite number`);
+  if (!inRange(a.gainDbi, -SL.maxDb, SL.maxDb)) errors.push(`${path}.gainDbi must be a finite number between ${-SL.maxDb} and ${SL.maxDb}`);
   checkPos(a.orientation, `${path}.orientation`, errors, ['az', 'el']);
   if (a.tiltDeg !== undefined && !inRange(a.tiltDeg, -90, 90)) errors.push(`${path}.tiltDeg must be between -90 and 90`);
   if (a.rollDeg !== undefined && !inRange(a.rollDeg, -180, 180)) errors.push(`${path}.rollDeg must be between -180 and 180`);
@@ -534,7 +539,7 @@ export function validateScene(scene) {
   if (scene.rack && Array.isArray(scene.rack.antennas)) scene.rack.antennas.forEach((a, i) => { if (a && Array.isArray(a.chain) && a.chain.length <= 8) a.chain.forEach((c, j) => checkChainItem(c, `rack.antennas[${i}].chain[${j}]`, errors)); });
   if (!isObj(scene.units) || !POWER_UNITS.includes(scene.units.power)) errors.push('units.power invalid');
   if (!isObj(scene.units) || !LENGTH_UNITS.includes(scene.units.length)) errors.push('units.length invalid');
-  if (!isObj(scene.stage) || !(scene.stage.width > 0) || !(scene.stage.depth > 0)) {
+  if (!isObj(scene.stage) || !isNum(scene.stage.width) || !isNum(scene.stage.depth) || !(scene.stage.width > 0) || !(scene.stage.depth > 0)) {
     errors.push('stage.width and stage.depth must be positive numbers');
   } else {
     const [smin, smax] = STAGE_LIMITS.size;
@@ -555,8 +560,7 @@ export function validateScene(scene) {
     if (typeof env.floor !== 'string' || !env.floor) errors.push('environment.floor must be a string');
     if (env.polarisation !== undefined && !POLARISATIONS.includes(env.polarisation)) errors.push('environment.polarisation invalid'); // legacy: migrated onto the antennas on load
     if (!MODELS.includes(env.model)) errors.push('environment.model invalid');
-    if (!isNum(env.fadeMarginDb)) errors.push('environment.fadeMarginDb must be a number');
-    if (!isNum(env.bodyLossDb)) errors.push('environment.bodyLossDb must be a number');
+    for (const k of ['fadeMarginDb', 'bodyLossDb']) if (!inRange(env[k], -SL.maxDb, SL.maxDb)) errors.push(`environment.${k} must be a number between ${-SL.maxDb} and ${SL.maxDb}`);
     for (const [f, lim] of [['xpdDb', CALIBRATION_FIELDS['environment.xpdDb']], ['wallLossAdjustDb', CALIBRATION_FIELDS['environment.wallLossAdjustDb']]]) {
       if (env[f] !== undefined && !(isNum(env[f]) && env[f] >= lim.min && env[f] <= lim.max)) errors.push(`environment.${f} must be between ${lim.min} and ${lim.max}`);
     }
@@ -570,7 +574,7 @@ export function validateScene(scene) {
       }
     }
     const xn = env.externalNoise;
-    if (xn !== undefined && !(typeof xn === 'string' && Object.prototype.hasOwnProperty.call(EXTERNAL_NOISE_FIGURE_600MHZ_DB, xn)) && !(isNum(xn) && xn >= 0)) errors.push('environment.externalNoise must be a preset name or a number >= 0');
+    if (xn !== undefined && !(typeof xn === 'string' && Object.prototype.hasOwnProperty.call(EXTERNAL_NOISE_FIGURE_600MHZ_DB, xn)) && !isDbPos(xn)) errors.push(`environment.externalNoise must be a preset name or a number >= 0 and at most ${SL.maxDb}`);
     const itf = env.interference;
     if (itf !== undefined && !(typeof itf === 'string' && INTERFERENCE_LEVELS.includes(itf))) errors.push(`environment.interference must be one of ${INTERFERENCE_LEVELS.join(', ')}`);
   }
@@ -697,7 +701,7 @@ export function validateScene(scene) {
       else if (checkCount(z.polygon, SL.maxZonePoints, `${p}.polygon`, errors)) z.polygon.forEach((pt, j) => checkPos(pt, `${p}.polygon[${j}]`, errors, ['x', 'y'], SL.zoneCoordM));
       if (!inRange(z.zMin, -SL.zM, SL.zM) || !inRange(z.zMax, -SL.zM, SL.zM) || z.zMax <= z.zMin) errors.push(`${p}: zMax must exceed zMin`);
       if (!inRange(z.requiredMarginDb, -SL.maxDb, SL.maxDb)) errors.push(`${p}.requiredMarginDb must be a number`);
-      if (z.passAreaFraction !== undefined && !(z.passAreaFraction >= 0.5 && z.passAreaFraction <= 1)) errors.push(`${p}.passAreaFraction must be between 0.5 and 1`);
+      if (z.passAreaFraction !== undefined && !inRange(z.passAreaFraction, 0.5, 1)) errors.push(`${p}.passAreaFraction must be between 0.5 and 1`);
     });
   }
   if (scene.imd !== undefined) {
@@ -736,7 +740,7 @@ export function validateScene(scene) {
       if (!isObj(c) || !IMD_COMBINER_TYPES.includes(c.type) || !isDbPos(c.isolationDb) || !isDbPos(c.lossDb)) errors.push('imd.combiner must be {type: none|hybrid|isolated, isolationDb >= 0, lossDb >= 0}');
       const q = m.pim;
       if (!isObj(q) || !IMD_PIM_PRESETS.includes(q.preset) || (q.levelDbc !== null && !inRange(q.levelDbc, -SL.maxDb, SL.maxDb))) errors.push('imd.pim must be {preset: none|good|corroded, levelDbc: number|null}');
-      if (!(m.channelBwKHz > 0 && m.channelBwKHz <= 1e6)) errors.push('imd.channelBwKHz must be positive');
+      if (!(isNum(m.channelBwKHz) && m.channelBwKHz > 0 && m.channelBwKHz <= 1e6)) errors.push('imd.channelBwKHz must be positive');
       if (m.wantedFreqMHz !== null && !isFreq(m.wantedFreqMHz)) errors.push('imd.wantedFreqMHz must be null or positive');
     }
   }
@@ -793,7 +797,7 @@ export function validateScene(scene) {
       const t = l.telemetry, b = isObj(t) ? t.battery : null;
       if (!isObj(t) || typeof t.enabled !== 'boolean' || !isSafeId(t.preset) || typeof t.deviceName !== 'string'
         || !inRange(t.gainDb, -SL.maxDb, SL.maxDb) || !isObj(b) || !BATTERY_CHEMISTRY_IDS.includes(b.chemistry)
-        || !(b.startPercent >= 0 && b.startPercent <= 100) || !(b.timeScale >= 0 && b.timeScale <= 1e9) || typeof b.running !== 'boolean') {
+        || !inRange(b.startPercent, 0, 100) || !inRange(b.timeScale, 0, 1e9) || typeof b.running !== 'boolean') {
         errors.push(`${p}.telemetry must be {enabled, preset, battery:{chemistry, startPercent 0-100, timeScale >= 0, running}, deviceName, gainDb}`);
       }
     }
@@ -859,17 +863,18 @@ export function validateScene(scene) {
       if (l.rx.sharedAntennaOf !== undefined && !(isSafeId(l.rx.sharedAntennaOf) && l.rx.sharedAntennaOf !== l.id)) errors.push(`${p}.rx.sharedAntennaOf must be the id of another link`);
       if (l.rx.overload !== undefined) {
         const o = l.rx.overload;
-        if (!isObj(o) || (o.maxInputDbm !== undefined && !isNum(o.maxInputDbm)) || (o.p1dBDbm !== undefined && !isNum(o.p1dBDbm))) {
-          errors.push(`${p}.rx.overload must be an object with optional numeric maxInputDbm and p1dBDbm`);
+        if (!isObj(o) || ['maxInputDbm', 'p1dBDbm', 'iip3Dbm'].some((k) => o[k] !== undefined && !inRange(o[k], -SL.maxDb, SL.maxDb))) {
+          errors.push(`${p}.rx.overload must be an object with optional numeric maxInputDbm, p1dBDbm and iip3Dbm`);
         }
       }
       if (l.rx.diversity !== undefined) {
         const d = l.rx.diversity;
         const b = isObj(d) ? d.antennaB : null;
-        if (!isObj(d) || typeof d.enabled !== 'boolean' || !DIVERSITY_MODES.includes(d.mode) || !isNum(d.hysteresisDb) || !(d.switchMs >= 0 && d.switchMs <= 1e6)
+        if (!isObj(d) || typeof d.enabled !== 'boolean' || !DIVERSITY_MODES.includes(d.mode) || !isDbPos(d.hysteresisDb) || !inRange(d.switchMs, 0, 1e6)
           || !isObj(b) || !isObj(b.pos) || !isNum(b.pos.x) || !isNum(b.pos.y) || !isNum(b.pos.z)) {
           errors.push(`${p}.rx.diversity must be {enabled, mode: ${DIVERSITY_MODES.join('|')}, antennaB:{pos,antenna}, hysteresisDb, switchMs}`);
         } else {
+          checkPos(b.pos, `${p}.rx.diversity.antennaB.pos`, errors);
           if (b.antenna != null) checkAntenna(b.antenna, `${p}.rx.diversity.antennaB.antenna`, errors);
           if (b.orientation !== undefined && b.orientation !== null) {
             const o = b.orientation;
@@ -944,14 +949,16 @@ function foldTiltIntoElevation(s) {
   };
   for (const l of Array.isArray(s.links) ? s.links : []) {
     if (!isObj(l)) continue;
+    const aimA = isObj(l.rx) && isObj(l.rx.antenna) && isObj(l.rx.antenna.orientation) ? { ...l.rx.antenna.orientation } : {}; // A's aim before its own tilt is folded in
+    const tiltedA = isObj(l.rx) && isObj(l.rx.antenna) && isNum(l.rx.antenna.tiltDeg) && l.rx.antenna.tiltDeg !== 0;
     for (const end of [l.tx, l.rx]) if (isObj(end)) fold(end.antenna);
     const ab = isObj(l.rx) && isObj(l.rx.diversity) ? l.rx.diversity.antennaB : null;
     if (isObj(ab) && isObj(ab.antenna) && typeof ab.antenna.tiltDeg === 'number') {
       const A = isObj(l.rx.antenna) ? l.rx.antenna : {};
       if (!RING_TYPES.includes({ ...A, ...ab.antenna }.type)) { // B's aim: its own orientation, else A's
         const t = ab.antenna.tiltDeg; delete ab.antenna.tiltDeg;
-        const o = isObj(ab.orientation) ? ab.orientation : isObj(ab.antenna.orientation) ? ab.antenna.orientation : isObj(A.orientation) ? A.orientation : {};
-        if (t !== 0) ab.orientation = { az: num(o.az, 0), el: clampEl(num(o.el, 0) + t) };
+        const own = isObj(ab.orientation) ? ab.orientation : isObj(ab.antenna.orientation) ? ab.antenna.orientation : null, o = own || aimA;
+        if (t !== 0 || (!own && tiltedA)) ab.orientation = { az: num(o.az, 0), el: clampEl(num(o.el, 0) + t) };
       }
     }
   }
@@ -1044,7 +1051,7 @@ export function migrateScene(raw) {
   // (Tx, Rx, diversity B, branches) and dropped; antennas still without one become 'vertical' (circular types 'rhcp').
   migrateAntennaPolarisation(s);
   if (s.zones === undefined) s.zones = [];
-  for (const z of s.zones) if (isObj(z) && z.passAreaFraction === undefined) z.passAreaFraction = DEFAULT_PASS_AREA_FRACTION;
+  if (Array.isArray(s.zones)) for (const z of s.zones) if (isObj(z) && z.passAreaFraction === undefined) z.passAreaFraction = DEFAULT_PASS_AREA_FRACTION;
   if (s.coverage === undefined) s.coverage = { mode: 'power' };
   // Item 34: a video wall (reflector.noise) also appears as a noise source of kind video-wall, linked by reflectorId. The wall block is unchanged
   // and stays the single source of truth (counted once in result.wallNoise); the source gives the wall its place in the Noise sources list and a mute.

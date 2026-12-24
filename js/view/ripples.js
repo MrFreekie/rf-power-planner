@@ -291,9 +291,15 @@ export function createRipples({ store }) {
     const now = performance.now();
     const same = field.scene === scene && field.pxPerM === vp.pxPerM && field.ox === vp.origin.x && field.oy === vp.origin.y && field.linkId === linkId && field.mode === mode;
     if (same) return false;
-    if (now - field.at < FIELD_INTERVAL_MS && field.scene !== null && field.mode === mode) return false;
+    if (now - field.at < FIELD_INTERVAL_MS && field.scene !== null && field.mode === mode) { fieldLater(mode); return false; }
     field.scene = scene; field.pxPerM = vp.pxPerM; field.ox = vp.origin.x; field.oy = vp.origin.y; field.linkId = linkId; field.mode = mode; field.at = now;
     return true;
+  };
+  /** Ask for another frame when needField() skipped a repaint, so the last pan, zoom or edit is not left showing the old picture. */
+  let fieldTimer = 0;
+  const fieldLater = (kind) => {
+    if (fieldTimer) return;
+    fieldTimer = setTimeout(() => { fieldTimer = 0; const v = views.get(kind); if (v) v.invalidate(); }, FIELD_INTERVAL_MS);
   };
   const srcs = new Array(40).fill(0);
   let nSrc = 0;
@@ -538,6 +544,7 @@ export function createRipples({ store }) {
       if (mq && mq.removeEventListener) mq.removeEventListener('change', onMq);
       if (observer) observer.disconnect();
       if (raf) cancelAnimationFrame(raf);
+      clearTimeout(fieldTimer);
     },
   };
 }

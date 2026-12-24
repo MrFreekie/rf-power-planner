@@ -8,7 +8,7 @@ import { findLockable } from './model/lock.js';
 import { IMD_PRESETS, COMBINER_PRESETS } from './model/imd-params.js';
 import { startWalk, stopWalk } from './walk.js';
 import { effectiveAntennaB } from './model/diversity.js';
-import { migrateScene, validateScene, createDefaultScene, createDefaultLink, syncBranches, createChainItem, createChainItemFromPreset, createReflector, createBranch, createZone, createPlatform, STAGE_LIMITS, PLATFORM_LIMITS, PLATFORM_MATERIALS, createImdTransmitter, defaultImdTransmitters, newId, SCENE_LIMITS } from './model/scene.js';
+import { migrateScene, validateScene, createDefaultScene, createDefaultLink, defaultDiversity, syncBranches, createChainItem, createChainItemFromPreset, createReflector, createBranch, createZone, createPlatform, STAGE_LIMITS, PLATFORM_LIMITS, PLATFORM_MATERIALS, createImdTransmitter, defaultImdTransmitters, newId, SCENE_LIMITS } from './model/scene.js';
 import { applyFmPreset } from './model/fm-presets.js';
 import { DEFAULT_MIC_OFFSET, DEFAULT_IEM_OFFSET, PEOPLE_LIMITS, PERSON_ROLES, PERSON_COLOURS, createPerson, personLinkName, extraLinkName, personPackPositions, offsetFromPack, linkOwners, prunePeople } from './model/people.js';
 import { validateVenue } from './model/venue-underlay.js';
@@ -174,7 +174,7 @@ export function addReflector(store, reflector = {}) {
 
 /**
  * Add the four walls of a rectangular room as reflectors: back (behind the stage), front (past the audience), left and right.
- * The box is centred on x = 0 and runs from the back of the stage (y = -stage depth) to `depthM` in front of it. Skips the lot when it would pass the reflector limit.
+ * The box is centred on the stage (which spans x = 0 to its width) and runs from the back of the stage (y = -stage depth) to `depthM` in front of it. Skips the lot when it would pass the reflector limit.
  * Returns the new ids ([] when nothing was added).
  */
 export function addRoomWalls(store, { material = 'concrete', widthM, depthM, heightM = 8, thicknessM = 0.2 } = {}) {
@@ -183,13 +183,18 @@ export function addRoomWalls(store, { material = 'concrete', widthM, depthM, hei
     if (d.reflectors.length + 4 > SCENE_LIMITS.maxReflectors) return;
     const st = d.stage || {}, back = -(Number.isFinite(st.depth) ? st.depth : 0);
     const w = Number.isFinite(widthM) ? widthM : Math.max(20, (Number.isFinite(st.width) ? st.width : 0) + 10);
-    const front = Number.isFinite(depthM) ? depthM : 25, x = w / 2;
+    const front = Number.isFinite(depthM) ? depthM : 25, mid = (Number.isFinite(st.width) ? st.width : 0) / 2, xl = mid - w / 2, xr = mid + w / 2;
     const base = { material, zMin: 0, zMax: heightM, thicknessM };
-    for (const [name, p1, p2] of [['Back wall', { x: -x, y: back }, { x, y: back }], ['Front wall', { x: -x, y: front }, { x, y: front }], ['Left wall', { x: -x, y: back }, { x: -x, y: front }], ['Right wall', { x, y: back }, { x, y: front }]]) {
+    for (const [name, p1, p2] of [['Back wall', { x: xl, y: back }, { x: xr, y: back }], ['Front wall', { x: xl, y: front }, { x: xr, y: front }], ['Left wall', { x: xl, y: back }, { x: xl, y: front }], ['Right wall', { x: xr, y: back }, { x: xr, y: front }]]) {
       const r = createReflector({ ...base, name, p1, p2 }); d.reflectors.push(r); ids.push(r.id);
     }
   });
   return ids;
+}
+
+/** Put a new link's diversity antenna B at its default place beside antenna A (call after moving the receiver). */
+function placeAntennaB(link) {
+  if (link.rx.diversity && link.rx.diversity.antennaB) link.rx.diversity.antennaB.pos = defaultDiversity(link.rx.pos).antennaB.pos;
 }
 
 /**
@@ -205,6 +210,7 @@ export function addReceiverFor(store, linkId) {
     let n = 2; while (taken.has(`${src.name} Rx ${n}`)) n += 1;
     link.name = `${src.name} Rx ${n}`.slice(0, 80); link.txOf = src.id; link.freqMHz = src.freqMHz; link.tx = { ...structuredClone(src.tx), id: link.tx.id };
     link.rx.pos = { ...src.rx.pos, x: src.rx.pos.x + (src.kind === 'iem' ? 0.8 : 0.5) };
+    placeAntennaB(link);
     d.links.push(link); id = link.id;
   });
   return id;
@@ -361,7 +367,9 @@ export function updateZone(store, id, patch = {}, o = {}) {
     const z = (d.zones || []).find((x) => x.id === id);
     if (!z) return;
     if (typeof patch.name === 'string') z.name = patch.name;
-    for (const k of ['zMin', 'zMax', 'requiredMarginDb']) if (Number.isFinite(patch[k])) z[k] = patch[k];
+    const lo = Number.isFinite(patch.zMin) ? patch.zMin : z.zMin, hi = Number.isFinite(patch.zMax) ? patch.zMax : z.zMax;
+    if (hi > lo) { z.zMin = lo; z.zMax = hi; } // an upside-down height range is ignored: such a scene would not load again
+    if (Number.isFinite(patch.requiredMarginDb)) z.requiredMarginDb = patch.requiredMarginDb;
     if (Number.isFinite(patch.passAreaFraction) && patch.passAreaFraction >= 0.5 && patch.passAreaFraction <= 1) z.passAreaFraction = patch.passAreaFraction;
     if (Array.isArray(patch.polygon) && patch.polygon.length >= 3) z.polygon = patch.polygon.map((p) => ({ x: p.x, y: p.y }));
   }, opts(o));
@@ -845,13 +853,20 @@ const packOf = (l) => (l.kind === 'iem' ? l.rx : l.tx); // the worn end: the bod
 const extraNameOf = (d, person, linkId) => { const l = findLink(d, linkId); if (!l) return ''; let n = 0; for (const id of person.extraLinkIds || []) { if (id === linkId) break; const q = findLink(d, id); if (q && q.kind === l.kind) n++; } return extraLinkName(person, n, l.kind); };
 const extras = (d, person) => (Array.isArray(person.extraLinkIds) ? person.extraLinkIds.map((id) => findLink(d, id)).filter(Boolean) : []);
 
+/** Move the worn end of a link to `pos`; a bodypack's diversity antenna B is on the same pack, so it moves by the same amount. */
+function placePack(l, pos) {
+  const end = packOf(l), was = end.pos, b = l.kind === 'iem' && end.diversity && end.diversity.antennaB && end.diversity.antennaB.pos;
+  end.pos = { ...was, ...pos };
+  if (b) end.diversity.antennaB.pos = { x: b.x + end.pos.x - was.x, y: b.y + end.pos.y - was.y, z: b.z + end.pos.z - was.z };
+}
+
 /** Write the pack positions of a person onto the linked mic transmitter and IEM bodypack. */
 function placePacks(d, person) {
   const at = personPackPositions(person), { mic, iem } = pack(d, person);
   // a position-locked pack stays where it is when its person moves
   if (mic && at.mic && mic.tx.locked !== true) mic.tx.pos = { ...mic.tx.pos, ...at.mic };
-  if (iem && at.iem && iem.rx.locked !== true) iem.rx.pos = { ...iem.rx.pos, ...at.iem };
-  for (const l of extras(d, person)) { const pos = at.extra && at.extra[l.id]; if (pos && packOf(l).locked !== true) packOf(l).pos = { ...packOf(l).pos, ...pos }; }
+  if (iem && at.iem && iem.rx.locked !== true) placePack(iem, at.iem);
+  for (const l of extras(d, person)) { const pos = at.extra && at.extra[l.id]; if (pos && packOf(l).locked !== true) placePack(l, pos); }
 }
 
 /** Copy the person's body coupling (contact, dampness) onto the antennas of the packs. */
@@ -1120,6 +1135,7 @@ export function addLink(store, kind, partial = {}) {
       const wrap = (x) => Math.round((((x % width) + width) % width) * 100) / 100;
       link[performer].pos = { ...ref[performer].pos, x: wrap(ref[performer].pos.x + 0.8) };
       link[rack].pos = { ...ref[rack].pos, x: wrap(ref[rack].pos.x + 0.5) };
+      placeAntennaB(link);
       if (kind === 'iem') syncBranches(link);
     }
     d.links.push(link); id = link.id;
