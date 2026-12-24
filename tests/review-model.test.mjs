@@ -200,3 +200,38 @@ test('surroundingsKey changes with the room, ignores the links, and is built onc
   assert.notEqual(surroundingsKey({ ...a, crowds: [{ id: 'c' }] }), k);
   assert.equal(surroundingsKey(null), '');
 });
+
+test('combined transmit antennas report the worst branch compression and take it off the margin', async () => {
+  const { boosterOverloadReport } = await import('../js/examples.js');
+  const { solveLink } = await import('../js/model/rf.js');
+  const sc = structuredClone(boosterOverloadReport('overloaded').scene), l = sc.links[0];
+  const boosted = l.chain; l.chain = [];
+  l.branches = [
+    { id: 'branch0', name: 'A', chain: l.chain, antenna: l.tx.antenna, pos: l.tx.pos },
+    { id: 'b1', name: 'B', chain: boosted, antenna: structuredClone(l.tx.antenna), pos: { ...l.tx.pos } },
+  ];
+  const r = solveLink(sc, l);
+  assert.ok(r.compression && r.compression.totalDb > 3, 'compression of the boosted branch is reported');
+  assert.ok(r.warnings.some((w) => /compression/.test(w)), 'and warned about');
+  assert.equal(r.cascade.compression, r.compression);
+  const first = solveLink(sc, { ...l, branches: undefined });
+  assert.ok(Math.abs(r.marginDb - (first.marginDb + r.branchCombine.deltaDb - r.compression.totalDb)) < 0.01, 'margin drops by the compression loss');
+});
+
+test('setBranchCableLength adds a cable to a branch that has none and edits an existing one', async () => {
+  const { createStore } = await import('../js/store.js');
+  const { createDefaultScene, createDefaultLink } = await import('../js/model/scene.js');
+  const { addBranch, setBranchCableLength } = await import('../js/actions.js');
+  const sc = createDefaultScene(); const link = createDefaultLink('iem'); link.chain = []; link.branches = [{ id: 'branch0', name: 'Antenna 1', chain: link.chain, antenna: link.tx.antenna, pos: link.tx.pos }]; sc.links = [link];
+  const st = createStore(sc);
+  addBranch(st, link.id);
+  const id = st.getScene().links[0].branches[1].id;
+  const { updateBranch } = await import('../js/actions.js');
+  updateBranch(st, link.id, id, { chain: [] });
+  assert.equal(st.getScene().links[0].branches[1].chain.length, 0, 'starts with no cable');
+  assert.equal(setBranchCableLength(st, link.id, id, 12), true);
+  const cable = () => st.getScene().links[0].branches[1].chain.find((c) => c.kind === 'cable');
+  assert.equal(cable().lengthM, 12);
+  setBranchCableLength(st, link.id, id, 5); assert.equal(cable().lengthM, 5);
+  assert.equal(setBranchCableLength(st, link.id, 'nope', 5), false);
+});

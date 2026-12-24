@@ -6,7 +6,7 @@ import { findItem, activeLink, solveCached } from '../view/util.js';
 import { setLinkDock, LINK_DOCK_SECTIONS, setVenueDock, VENUE_DOCK_SECTIONS } from './linkDock.js';
 import { chainItemLossDb } from '../model/rf.js';
 import { CABLES, ANTENNAS, SURFACES, MATERIALS, BANDS, GROUND_PLANE_LABELS, GROUND_PLANE_GAIN_DBI, ANTENNA_CONTACT_LABELS, ANTENNA_DAMPNESS_LABELS, allowedPolarisations, defaultPolarisation } from '../model/library.js';
-import { setAntennaField, setAntennaType, antennaOf, setLocked, addBranch, removeBranch, updateBranch } from '../actions.js';
+import { setAntennaField, setAntennaType, antennaOf, setLocked, addBranch, removeBranch, updateBranch, setBranchCableLength } from '../actions.js';
 import { findLockable } from '../model/lock.js';
 import { wrapAngle } from './angleWrap.js';
 import { POLARISATION_LABELS, ORIENTATION_HINT, POLARISATION_HINT, isRingAntenna } from './antennaFields.js';
@@ -384,7 +384,7 @@ export function mountInspector({ container, store }) {
           get: (c) => { const b = bOf(c, id); return b ? b.antenna.gainDbi : 0; }, set: (c, v, o) => updateBranch(store, c.link.id, id, { antenna: { gainDbi: v } }, o) }),
         numberField({ key: `${k}-cable`, label: `${b0.name || 'Antenna ' + (i + 1)}: cable length`, min: 0, max: 200, step: 1, unit: 'm', decimals: 1,
           get: (c) => { const b = bOf(c, id), x = b && b.chain.find((q) => q.kind === 'cable'); return x ? x.lengthM : 0; },
-          set: (c, v, o) => { const b = bOf(c, id); if (!b) return; const ch = structuredClone(b.chain); const x = ch.find((q) => q.kind === 'cable'); if (x) x.lengthM = v; updateBranch(store, c.link.id, id, { chain: ch }, o); } }),
+          set: (c, v, o) => { setBranchCableLength(store, c.link.id, id, v, o); } }),
         button(`Remove ${b0.name || 'Antenna ' + (i + 1)}`, `${k}-remove`, () => { removeBranch(store, link.id, id); }, { cls: 'danger', label: 'Remove this transmit antenna' }));
     });
     frag.append(button('Add transmit antenna', 'tx-branch-add', () => { addBranch(store, link.id); }, { label: 'Add another transmit antenna fed through a splitter, for example to cover a dead spot' }));

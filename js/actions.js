@@ -334,6 +334,19 @@ export function updateBranch(store, linkId, branchId, patch = {}, o = {}) {
   }, opts(o));
 }
 
+/** setBranchCableLength(store, linkId, branchId, lengthM, o): set the first cable of a branch's chain; a branch with no cable gets one (a length of 0 adds nothing). */
+export function setBranchCableLength(store, linkId, branchId, lengthM, o = {}) {
+  if (!Number.isFinite(lengthM)) return false;
+  const link = store.getScene().links.find((l) => l.id === linkId);
+  const b = link && Array.isArray(link.branches) ? link.branches.find((x) => x.id === branchId) : null;
+  if (!b) return false;
+  const chain = structuredClone((link.branches[0] === b ? link.chain : b.chain) || []);
+  const x = chain.find((q) => q.kind === 'cable');
+  if (x) x.lengthM = lengthM; else if (lengthM > 0) chain.push({ kind: 'cable', lengthM });
+  updateBranch(store, linkId, branchId, { chain }, o);
+  return true;
+}
+
 /** setSplitter(store, linkId, { preset, insertionLossDb } | null): optional splitter model for the branch feed. */
 export function setSplitter(store, linkId, splitter) {
   return store.update((d) => {

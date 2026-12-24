@@ -1137,12 +1137,19 @@ export function solveLink(scene, link) {
   const r = evalPrepared(prepareBranches(scene, link), scene, link.rx.pos, mode);
   const delta = r.combinedDbm - base.inputPowerDbm;
   if (!Number.isFinite(delta)) return base;
-  const marginDb = base.marginDb + delta;
+  // Booster compression and its warning belong to each branch's own chain: report the worst branch and take its extra loss off the margin
+  const compOf = (x) => (x && x.compression ? x.compression.totalDb : 0);
+  let worst = base;
+  for (const x of r.perBranchSolved) if (compOf(x) > compOf(worst)) worst = x;
+  const marginDb = base.marginDb + delta - (compOf(worst) - compOf(base));
+  const isComp = (w) => /compression|1 dB point/.test(w);
+  const warnings = worst === base ? base.warnings : [...base.warnings.filter((w) => !isComp(w)), ...worst.warnings.filter(isComp)];
   const label = `Antennas combined (${mode === 'power' ? 'power sum' : mode === 'best' ? 'best antenna' : 'coherent'}, splitter loss ${r.splitterLossDb.toFixed(1)} dB)`;
   return {
     ...base,
+    compression: worst.compression, warnings,
     rxPowerDbm: base.rxPowerDbm + delta, inputPowerDbm: r.combinedDbm, marginDb, status: marginDb >= 6 ? 'pass' : marginDb >= 0 ? 'marginal' : 'fail',
-    cascade: { ...base.cascade, marginAtAntennaDb: base.cascade.marginAtAntennaDb + delta },
+    cascade: { ...base.cascade, marginAtAntennaDb: base.cascade.marginAtAntennaDb + delta - (compOf(worst) - compOf(base)), compression: worst.compression },
     waterfall: [...base.waterfall, { label, valueDbm: r.combinedDbm, deltaDb: delta }],
     branchCombine: { mode, perBranchDbm: r.perBranchDbm, dominantBranch: r.dominantBranch, splitterLossDb: r.splitterLossDb, deltaDb: delta },
   };
@@ -1213,13 +1220,14 @@ export function prepareBranches(scene, link) {
 /** Evaluate prepared branches at rxPoint. Same result shape as solveBranches. `out` may be reused (perBranchDbm array). */
 export function evalPrepared(prep, scene, rxPoint, mode = 'coherent') {
   let cRe = 0, cIm = 0, pSum = 0;
-  const perBranchDbm = new Array(prep.items.length);
+  const perBranchDbm = new Array(prep.items.length), perBranchSolved = new Array(prep.items.length);
   for (let b = 0; b < prep.items.length; b++) {
     const it = prep.items[b];
     const pos = it.bl.rx.pos;
     pos.x = rxPoint.x; pos.y = rxPoint.y; pos.z = rxPoint.z;
     const res = solveLink(scene, it.bl);
     perBranchDbm[b] = res.inputPowerDbm;
+    perBranchSolved[b] = res;
     pSum += Math.pow(10, res.inputPowerDbm / 10);
     const paths = res.paths;
     for (let i = 0; i < paths.length; i++) {
@@ -1236,6 +1244,6 @@ export function evalPrepared(prep, scene, rxPoint, mode = 'coherent') {
   return {
     combinedDbm, perBranchDbm, dominantBranch: dominant,
     nullDepthDb: mode === 'coherent' ? Math.max(0, powerSumDbm - coherentDbm) : 0,
-    splitterLossDb: prep.split, powerSumDbm, coherentDbm,
+    splitterLossDb: prep.split, powerSumDbm, coherentDbm, perBranchSolved,
   };
 }
