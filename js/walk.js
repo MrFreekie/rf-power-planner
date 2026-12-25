@@ -1,6 +1,7 @@
 // Automatic walk: moves the mobile end of a link along a line, one store.update per animation frame.
 // Mic: the Tx (handheld) moves. IEM: the bodypack (rx) moves, since the transmitter is fixed.
 // The walk ends when the user moves that item (drag), the link disappears (reset, load), or on undo/redo.
+// A position-locked item does not walk, and locking it ends its walk.
 import { solveLink } from './model/rf.js';
 
 export const DEFAULT_SPEED_MPS = 1.2;
@@ -49,7 +50,7 @@ export const isWalking = () => active !== null;
  *  from: {x,y,z?} default the item's current position
  *  to:   {x,y,z?} | 'range' (out of squelch range) | 'stage' (opposite stage corner, default)
  * controller = { step(dtSeconds), stop(), running }. step() is what the animation frame calls; tests call it directly.
- * Starting a walk stops any earlier one.
+ * Starting a walk stops any earlier one. Returns null for an unknown link or a position-locked item.
  */
 export function startWalk(store, linkId, opts = {}) {
   stopWalk();
@@ -59,6 +60,7 @@ export function startWalk(store, linkId, opts = {}) {
   // an extra receiver's transmitter is a copy of its primary's (syncSharedTx), so walk the primary and every receiver of it hears the move
   if (link0.txOf !== undefined && mobileKey(link0) === 'tx' && scene0.links.some((l) => l.id === link0.txOf)) return startWalk(store, link0.txOf, opts);
   const mk = mobileKey(link0);
+  if (link0[mk].locked === true) return null;
   const fixed = link0[fixedKey(link0)].pos;
   const cur = link0[mk].pos;
   const from = { x: opts.from?.x ?? cur.x, y: opts.from?.y ?? cur.y, z: opts.from?.z ?? cur.z };
@@ -91,7 +93,7 @@ export function startWalk(store, linkId, opts = {}) {
   const offStore = store.subscribe((scene, info) => {
     if (!ctl.running) return;
     const l = scene.links.find((x) => x.id === linkId);
-    if (!l || info.type === 'undo' || info.type === 'redo') { ctl.stop(); return; }
+    if (!l || l[mk].locked === true || info.type === 'undo' || info.type === 'redo') { ctl.stop(); return; }
     if (info.type === 'scene' && lastWritten) {
       const p = l[mk].pos;
       if (Math.abs(p.x - lastWritten.x) > EPS || Math.abs(p.y - lastWritten.y) > EPS || Math.abs(p.z - lastWritten.z) > EPS) ctl.stop();
@@ -148,7 +150,7 @@ const imdTx = (scene, id) => ((scene.imd && scene.imd.transmitters) || []).find(
  * Each item has its own path. `to` is a point, 'stage' (mirror across the stage, default) or, for links, 'range'.
  * opts.offset = { x, y, z? }: a shared displacement; every item without its own `to` walks from its start to start + offset,
  * so the group moves rigidly (a band walking together). opts.speedMps / opts.pingPong are the defaults for items without their own.
- * Items whose target is missing are skipped; null when none is left. Starting a walk stops any earlier walk (single or multi).
+ * Items whose target is missing or position-locked are skipped; null when none is left. Starting a walk stops any earlier walk (single or multi).
  * Stops when any moved item is dragged by the user, a target disappears, on undo/redo, reset or load. The controller is
  * { step(dtSeconds), stop(), running, items: [{ linkId? , imdId?, key }] } and ctl.positions() -> current points.
  */
@@ -160,19 +162,20 @@ export function startMultiWalk(store, items = [], opts = {}) {
   const offset = opts.offset ? { x: opts.offset.x || 0, y: opts.offset.y || 0, z: opts.offset.z || 0 } : null;
   const list = [];
   for (const it of items) {
-    let cur, fixed = null, getPos, setPos, key;
+    let cur, fixed = null, getEnd, setPos, key;
     if (it.linkId !== undefined) {
       const link = scene0.links.find((l) => l.id === it.linkId);
       if (!link) continue;
       const mk = mobileKey(link);
+      if (link[mk].locked === true) continue;
       cur = link[mk].pos; fixed = link[fixedKey(link)].pos; key = `link:${it.linkId}`;
-      getPos = (scene) => { const l = scene.links.find((x) => x.id === it.linkId); return l ? l[mk].pos : null; };
+      getEnd = (scene) => { const l = scene.links.find((x) => x.id === it.linkId); return l ? l[mk] : null; };
       setPos = (d, p) => { const l = d.links.find((x) => x.id === it.linkId); if (l) l[mk].pos = { x: p.x, y: p.y, z: p.z }; };
     } else if (it.imdId !== undefined) {
       const t = imdTx(scene0, it.imdId);
-      if (!t) continue;
+      if (!t || t.locked === true) continue;
       cur = t.pos; key = `imd:${it.imdId}`;
-      getPos = (scene) => { const x = imdTx(scene, it.imdId); return x ? x.pos : null; };
+      getEnd = (scene) => imdTx(scene, it.imdId) || null;
       setPos = (d, p) => { const x = imdTx(d, it.imdId); if (x) x.pos = { x: p.x, y: p.y, z: p.z }; };
     } else continue;
     const from = { x: it.from?.x ?? cur.x, y: it.from?.y ?? cur.y, z: it.from?.z ?? cur.z ?? 0 };
@@ -184,7 +187,7 @@ export function startMultiWalk(store, items = [], opts = {}) {
     const speed = Number.isFinite(it.speedMps) && it.speedMps > 0 ? it.speedMps : defSpeed;
     list.push({
       key, linkId: it.linkId, imdId: it.imdId, from, to, speed, pingPong: it.pingPong === undefined ? defPing : it.pingPong !== false,
-      L: Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), getPos, setPos, last: null,
+      L: Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z), getEnd, setPos, last: null,
     });
   }
   if (!list.length) return null;
@@ -210,8 +213,9 @@ export function startMultiWalk(store, items = [], opts = {}) {
     if (!ctl.running) return;
     if (info.type === 'undo' || info.type === 'redo') { ctl.stop(); return; }
     for (const w of list) {
-      const p = w.getPos(scene);
-      if (!p) { ctl.stop(); return; }
+      const end = w.getEnd(scene);
+      if (!end || end.locked === true) { ctl.stop(); return; }
+      const p = end.pos;
       if (info.type === 'scene' && w.last && (Math.abs(p.x - w.last.x) > EPS || Math.abs(p.y - w.last.y) > EPS || Math.abs((p.z ?? 0) - w.last.z) > EPS)) { ctl.stop(); return; }
     }
   });

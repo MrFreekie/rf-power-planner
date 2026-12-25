@@ -420,11 +420,14 @@ export function createRipples({ store }) {
       P.mirror = false; P.extra = 0;
     }
     ctx.restore();
-    const d = Math.hypot(horiz, zr - zt);
-    const a = M.ringArrival(d, phase, sp.spacingM, vp.pxPerM, 7);
-    const res = solveCached(scene, link);
-    const rp = vp.worldToScreen(sRx, -zr);
-    arrival(ctx, th, rp.x, rp.y, a, res && res.status, muted);
+    // arrival pulses at the receive antenna(s), as in the plan; antenna B is off the slice, so its distance is the one drawn
+    const res = solveCached(scene, link), dv = link.rx.diversity, pB = dv && dv.enabled && dv.antennaB && dv.antennaB.pos;
+    const ends = [{ s: sRx, z: zr, d: Math.hypot(horiz, zr - zt) }];
+    if (pB && geom.sOf) { const s = geom.sOf(pB), z = pB.z + floorHeightAt(scene, pB.x, pB.y); ends.push({ s, z, d: Math.hypot(s - sTx, z - zt) }); }
+    for (const q of ends) {
+      const rp = vp.worldToScreen(q.s, -q.z);
+      arrival(ctx, th, rp.x, rp.y, M.ringArrival(q.d, phase, sp.spacingM, vp.pxPerM, 7), res && res.status, muted);
+    }
     label(ctx, th, w, h, lambda, sp.multiple);
   }
 

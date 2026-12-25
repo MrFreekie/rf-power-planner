@@ -3,6 +3,7 @@
 //   compareSnapshots(a, b, units?) -> [{ key, label, unit, a, b, diff, fa, fb, fdiff, better }]
 import { solveLink } from '../model/rf.js';
 import { formatPower, formatLength, formatDb } from '../model/units.js';
+import { activeLink } from '../view/util.js';
 
 const fin = Number.isFinite;
 
@@ -75,7 +76,7 @@ function signed(text, diff) {
 
 /**
  * mountCompare({ container, store })
- * Flow: "Set A" captures the current scene; keep editing; the table shows A against the live scene (B).
+ * Flow: "Set A" captures the current scene and the selected link (the first link when nothing is selected); keep editing; the table shows A against the live scene (B).
  */
 export function mountCompare({ container, store }) {
   container.textContent = '';
@@ -87,11 +88,11 @@ export function mountCompare({ container, store }) {
 
   const intro = document.createElement('p');
   intro.className = 'hint';
-  intro.textContent = 'Press "Set A" to remember the current scene, then change something (add a booster, move the antenna, swap the cable). The table compares your remembered scene A with the scene as it is now (B).';
+  intro.textContent = 'Press "Set A" to remember the current scene and the selected link, then change something (add a booster, move the antenna, swap the cable). The table compares your remembered scene A with the scene as it is now (B).';
   const row = document.createElement('div');
   row.className = 'ob-row';
   const mk = (text, title, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.title = title; b.addEventListener('click', fn); return b; };
-  const setA = mk('Set A = current', 'Remember the current scene as scenario A', () => { snapA = snapshotScene(store.getScene(), store.getScene().links[0] && store.getScene().links[0].id); render(); });
+  const setA = mk('Set A = current', 'Remember the current scene as scenario A', () => { snapA = snapshotScene(store.getScene(), activeLink(store.getScene(), store.getSelection()).id); render(); });
   const restore = mk('Restore A', 'Put scenario A back as the current scene (Undo returns to where you were)', () => { if (snapA && snapA.scene) { store.setScene(structuredClone(snapA.scene), { resetHistory: false }); store.select(null); } });
   const clear = mk('Clear', 'Forget scenario A', () => { snapA = null; render(); });
   row.append(setA, restore, clear);

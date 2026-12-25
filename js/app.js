@@ -1,6 +1,7 @@
 // App glue: store -> toolbar, results readout, canvas views.
 import { TONE_MPX_EXAMPLES } from './examples.js';
-import { tone as toneState } from './ui/toneState.js';
+import { tone as toneState, resetToneOnLoad } from './ui/toneState.js';
+import { ownsUndo } from './ui/undoKey.js';
 import { createStore } from './store.js';
 import { createDefaultScene, createDefaultLink, deserialize, serialize } from './model/scene.js';
 import { solveLink } from './model/rf.js';
@@ -122,14 +123,15 @@ $('btn-walk-all').addEventListener('click', () => {
   const plan = planWalkAll(store.getScene());
   const speed = parseFloat($('walk-speed').value);
   const ctl = plan.items.length ? startMultiWalk(store, plan.items, { offset: plan.offset, speedMps: Number.isFinite(speed) && speed > 0 ? speed : undefined, onStop: renderWalk }) : null;
-  if (!ctl) { showStatus('Nothing to walk: there is no microphone link or Intermod transmitter.', 4000); return; }
+  if (!ctl) { showStatus('Nothing to walk: there is no microphone link or Intermod transmitter that is free to move (position-locked items stay put).', 4000); return; }
   walkAll = true;
   renderWalk();
 });
 $('btn-walk').addEventListener('click', () => {
   if (isWalking()) { stopWalk(); return; }
   const speed = parseFloat($('walk-speed').value);
-  startWalk(store, activeLink().id, { to: $('walk-to').value, speedMps: Number.isFinite(speed) && speed > 0 ? speed : undefined, onStop: renderWalk });
+  const ctl = startWalk(store, activeLink().id, { to: $('walk-to').value, speedMps: Number.isFinite(speed) && speed > 0 ? speed : undefined, onStop: renderWalk });
+  if (!ctl && store.getScene().links.length) showStatus('This item is position-locked. Unlock it to walk it.', 4000);
   renderWalk();
 });
 for (const ex of EXAMPLES) {
@@ -138,11 +140,12 @@ for (const ex of EXAMPLES) {
   opt.textContent = ex.title;
   $('examples').append(opt);
 }
+resetToneOnLoad(store, toneState); // before the example's own tone settings below
 const TONE_EXAMPLE_KEYS = { 'tone-pilot-products': 'products', 'tone-pilot-beat': 'beat', 'tone-sweep-pilot': 'sweep', 'tone-key-harmonics': 'tone-key', 'tone-overdeviation': 'overdev' };
 function applyExample(id) {
   const ex = loadExample(store, id, { onStop: renderWalk });
   if (!ex) return false;
-  if (TONE_EXAMPLE_KEYS[id]) { const { tonePct, pilotPct, overloadDb } = TONE_MPX_EXAMPLES[TONE_EXAMPLE_KEYS[id]].settings; toneState.set({ tonePct, pilotPct, overloadDb }); } else toneState.reset(); // the tone sliders follow the example
+  if (TONE_EXAMPLE_KEYS[id]) { const { tonePct, pilotPct, overloadDb } = TONE_MPX_EXAMPLES[TONE_EXAMPLE_KEYS[id]].settings; toneState.set({ tonePct, pilotPct, overloadDb }); } // the tone sliders follow the example
   history.clear();
   document.dispatchEvent(new CustomEvent('rf-example-loaded', { detail: { id } })); // the spectra open on the tab that suits the example
   $('example-title').textContent = ex.title + '.';
@@ -268,6 +271,7 @@ $('btn-new').addEventListener('click', async () => {
   if (!ok) return;
   stopWalk();
   newScene(store);
+  toneState.reset();
   history.clear();
   loadError = '';
   $('example-note').hidden = true;
@@ -279,6 +283,7 @@ $('btn-reset').addEventListener('click', async () => {
   if (!ok) return;
   stopWalk();
   resetScene(store);
+  toneState.reset();
   history.clear();
   loadError = '';
   $('example-note').hidden = true;
@@ -301,8 +306,7 @@ $('btn-redo').addEventListener('click', () => store.redo());
 
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
-  const t = e.target;
-  if (t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement || (t && t.isContentEditable)) return;
+  if (ownsUndo(e.target)) return;
   e.preventDefault();
   if (e.shiftKey) store.redo(); else store.undo();
 });

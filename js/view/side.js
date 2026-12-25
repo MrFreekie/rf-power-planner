@@ -144,7 +144,7 @@ export function createSideView(canvas, store) {
     }
 
     // ripples (wavefronts) under the walls, rays and icons
-    rip.drawSide(ctx, th, vp, scene, link, { u, D, sTx, sRx }, w, h);
+    rip.drawSide(ctx, th, vp, scene, link, { u, D, sTx, sRx, sOf }, w, h);
     drawFresnelSide(ctx, th, vp, scene, link, { iem, D, sOf }, w);
 
     // reflectors crossing the slice

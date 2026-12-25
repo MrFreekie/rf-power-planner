@@ -1,7 +1,7 @@
 // Scene mutations for crowd zones, the ceiling, overhead panels, point-to-point settings and antenna design band.
 // Same contract as actions.js: store first, everything through store.update, bad numbers ignored, ranges clamped.
 import { createCeiling, createOverheadPanel, PLATFORM_LIMITS, isSafeId } from './model/scene.js';
-import { createCrowd, sanitizeName, SCENE_LIMITS } from './model/scene.js';
+import { createCrowd, sanitizeName, SCENE_LIMITS, NAME_LIMITS } from './model/scene.js';
 import { CROWD_MODES, CROWD_LIMITS } from './model/crowd.js';
 import { CEILING_MATERIALS, CEILING_LIMITS } from './model/ceiling.js';
 import { ANTENNA_BANDS } from './model/antenna-band.js';
@@ -127,7 +127,7 @@ export const P2P_FIELDS = Object.freeze({ kFactor: [0.5, 10], fadeMarginDb: [0, 
 
 /**
  * setP2pField(store, linkId, field, value, { coalesce }): field 'kFactor' | 'fadeMarginDb' (clamped), 'groundReflection' (boolean),
- * 'obstacleDistanceM' (> 0 m) | 'obstacleHeightM' (-100..zMax). A null obstacle distance removes the obstacle.
+ * 'obstacleDistanceM' (> 0 m) | 'obstacleHeightM' (-100 to SCENE_LIMITS.zM). A null obstacle distance removes the obstacle.
  */
 export function setP2pField(store, linkId, field, value, o = {}) {
   let changed = false;
@@ -151,7 +151,7 @@ export function setP2pField(store, linkId, field, value, o = {}) {
     }
     if (field === 'obstacleHeightM') {
       if (!fin(value)) return;
-      q.obstacle = { distanceM: q.obstacle ? q.obstacle.distanceM : 100, heightM: clampTo(value, [-100, 5000]) }; changed = true;
+      q.obstacle = { distanceM: q.obstacle ? q.obstacle.distanceM : 100, heightM: clampTo(value, [-100, SCENE_LIMITS.zM]) }; changed = true;
     }
   }, opts(o));
   return changed;
@@ -202,6 +202,9 @@ export function setWallField(store, reflectorId, field, value, o = {}) {
 
 // ---- even-order intermodulation (imd-even.js): scene.imd.iip2Dbm, iip4Dbm, bands, filterBefore, filterAfter and per-transmitter harmonics ---------------------
 export const EVEN_LIMITS = Object.freeze({ iip: [-100, 200], filterRejectionDb: [0, 200], harmonicDb: [0, 200], bands: 16, mhz: [1, 100000] });
+/** The upper edge for a band starting at lo: hi when it is above lo, else 1 MHz up. Lower edges stop at LO_MHZ[1], so there is always room for it. */
+const LO_MHZ = [EVEN_LIMITS.mhz[0], EVEN_LIMITS.mhz[1] - 1];
+const hiAbove = (lo, hi) => (hi > lo ? hi : lo + 1);
 const imdIn = (d) => (d.imd && d.imd.enabled !== undefined ? d.imd : null);
 /** Set iip2Dbm / iip4Dbm (null removes: the model default applies). Bad numbers are ignored, values clamped. */
 export function setImdIntercept(store, field, value, o = {}) {
@@ -219,10 +222,10 @@ export function setImdFilter(store, which, patch, o = {}) {
     if (patch === null) { delete m[which]; return; }
     if (typeof patch !== 'object' || patch === undefined) return;
     const f = m[which] || { passLoMHz: 470, passHiMHz: 608, rejectionDb: 40 };
-    if (fin(patch.passLoMHz)) f.passLoMHz = clampTo(patch.passLoMHz, EVEN_LIMITS.mhz);
+    if (fin(patch.passLoMHz)) f.passLoMHz = clampTo(patch.passLoMHz, LO_MHZ);
     if (fin(patch.passHiMHz)) f.passHiMHz = clampTo(patch.passHiMHz, EVEN_LIMITS.mhz);
     if (fin(patch.rejectionDb)) f.rejectionDb = clampTo(patch.rejectionDb, EVEN_LIMITS.filterRejectionDb);
-    if (!(f.passHiMHz > f.passLoMHz)) f.passHiMHz = Math.min(EVEN_LIMITS.mhz[1], f.passLoMHz + 1);
+    f.passHiMHz = hiAbove(f.passLoMHz, f.passHiMHz);
     m[which] = f;
   }, opts(o));
 }
@@ -233,7 +236,7 @@ export function addImdBand(store, band = {}) {
     const m = imdIn(d); if (!m) return;
     m.bands = Array.isArray(m.bands) ? m.bands : [];
     if (m.bands.length >= EVEN_LIMITS.bands) return;
-    const lo = fin(band.loMHz) ? clampTo(band.loMHz, EVEN_LIMITS.mhz) : 1785, hi = fin(band.hiMHz) && band.hiMHz > lo ? clampTo(band.hiMHz, EVEN_LIMITS.mhz) : lo + 20;
+    const lo = fin(band.loMHz) ? clampTo(band.loMHz, LO_MHZ) : 1785, hi = clampTo(fin(band.hiMHz) && band.hiMHz > lo ? band.hiMHz : lo + 20, EVEN_LIMITS.mhz);
     m.bands.push({ name: typeof band.name === 'string' && band.name ? band.name.slice(0, 80) : 'Other band', loMHz: lo, hiMHz: hi }); ok = true;
   });
   return ok;
@@ -242,9 +245,9 @@ export function updateImdBand(store, index, patch = {}, o = {}) {
   return store.update((d) => {
     const m = imdIn(d), b = m && Array.isArray(m.bands) ? m.bands[index] : null; if (!b) return;
     if (typeof patch.name === 'string' && patch.name) b.name = patch.name.slice(0, 80); // the same cap as addImdBand
-    if (fin(patch.loMHz)) b.loMHz = clampTo(patch.loMHz, EVEN_LIMITS.mhz);
+    if (fin(patch.loMHz)) b.loMHz = clampTo(patch.loMHz, LO_MHZ);
     if (fin(patch.hiMHz)) b.hiMHz = clampTo(patch.hiMHz, EVEN_LIMITS.mhz);
-    if (!(b.hiMHz > b.loMHz)) b.hiMHz = Math.min(EVEN_LIMITS.mhz[1], b.loMHz + 1);
+    b.hiMHz = hiAbove(b.loMHz, b.hiMHz);
   }, opts(o));
 }
 export function removeImdBand(store, index) {
@@ -343,8 +346,8 @@ function applyNoisePatch(s, patch) {
   for (const [k, lim] of Object.entries(NS_NUM_LIMITS)) if (fin(patch[k])) s[k] = clampTo(patch[k], lim);
 }
 
-/** setReflectorName(store, id, name, { coalesce }): rename a reflector by id with the same cleaning as the other names (control characters stripped, 80 characters). The inspector field should call this instead of nameInput.renameReflector (40 characters, no control-character strip). */
-export const REFLECTOR_NAME_MAX = 80;
+/** setReflectorName(store, id, name, { coalesce }): rename a reflector by id with the same cleaning as the other names (control characters stripped, cut to the length a saved scene keeps). */
+export const REFLECTOR_NAME_MAX = NAME_LIMITS.reflector;
 export function setReflectorName(store, id, name, o = {}) {
   const clean = String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, REFLECTOR_NAME_MAX);
   return store.update((d) => { const r = (d.reflectors || []).find((x) => x.id === id); if (r) r.name = clean; }, opts(o));
@@ -407,6 +410,7 @@ export function setTvChannelWidth(store, mhz) {
 
 /**
  * applyFrequencyPlan(store, assignments): assignments = [{ id, freqMHz }] for links and Intermod transmitters (matched by id). One undoable update.
+ * An extra receiver (txOf) that is not in the list follows its transmitter to the new frequency, so the two stay paired.
  * Unknown ids and non-positive or non-finite frequencies are ignored. Returns the number of frequencies written.
  */
 export function applyFrequencyPlan(store, assignments) {
@@ -417,6 +421,11 @@ export function applyFrequencyPlan(store, assignments) {
     for (const a of list) {
       const t = (d.links || []).find((l) => l.id === a.id) || ((d.imd && d.imd.transmitters) || []).find((x) => x.id === a.id);
       if (t) { t.freqMHz = Math.round(a.freqMHz * 1e6) / 1e6; n++; }
+    }
+    const given = new Set(list.map((a) => a.id));
+    for (const l of d.links || []) {
+      const src = l.txOf !== undefined && !given.has(l.id) && given.has(l.txOf) && d.links.find((q) => q.id === l.txOf);
+      if (src) l.freqMHz = src.freqMHz;
     }
   });
   return n;

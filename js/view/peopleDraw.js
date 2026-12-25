@@ -4,15 +4,15 @@ import { groupPoints, groupCircle, personOfLink } from '../ui/peopleUi.js';
 import { haloText, setFont } from './util.js';
 import { placeLabel } from '../ui/antennaFields.js';
 import { drawPerson } from './icons.js';
-import { linkOwners, offsetFromPack } from '../model/people.js';
+import { linkOwners, packOffset } from '../model/people.js';
 
 /** A moved pack changes its owner's stored offset (in the draft scene s), so a later group move keeps the new arrangement. */
 export function syncPersonOffset(s, link) {
   const o = linkOwners(s.people, s.links).get(link.id); if (!o) return;
   const person = s.people.find((q) => q.id === o.personId); if (!person || !person.pos) return;
   const e = o.which === 'iem' ? link.rx : link.tx;
-  if (o.extra) { (person.extraOffsets || (person.extraOffsets = {}))[link.id] = offsetFromPack(person, e.pos); return; } // a backup pack updates its own offset
-  person[o.which === 'iem' ? 'iemOffset' : 'micOffset'] = offsetFromPack(person, e.pos);
+  if (o.extra) { (person.extraOffsets || (person.extraOffsets = {}))[link.id] = packOffset(person, e.pos); return; } // a backup pack updates its own offset
+  person[o.which === 'iem' ? 'iemOffset' : 'micOffset'] = packOffset(person, e.pos);
 }
 
 const TAG = { red: '#c0392b', orange: '#d9741a', amber: '#c99a00', green: '#2e8b57', teal: '#1f8a8a', cyan: '#2a9dc4', blue: '#2f5fb3', indigo: '#4b4bb0', violet: '#7b4bb0', pink: '#c2517d', brown: '#7a5230', grey: '#777777' };

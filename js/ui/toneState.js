@@ -29,3 +29,6 @@ export function createToneState() {
   return api;
 }
 export const tone = createToneState();
+
+/** Put the sliders back to their defaults when another scene is loaded (file, saved scene, share link, example). Returns an unsubscribe function. */
+export function resetToneOnLoad(store, state) { return store.subscribe((scene, info) => { if (info && info.loaded) state.reset(); }); }
