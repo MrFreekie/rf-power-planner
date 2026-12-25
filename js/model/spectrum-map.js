@@ -255,25 +255,26 @@ export function applyTvNoiseRise(points, channels, { widthMHz = DEFAULT_TV_WIDTH
 /**
  * projectFrequencies(scene) -> [{ source: 'link' | 'imd' | 'noise', id, name, kind, freqMHz, bandwidthKHz, x, inGap, tvChannel, segment }] every frequency the project uses:
  * each link's carrier, each IMD transmitter and each narrowband noise source with a frequency. x is the position on the compressed axis (null in a gap, with
- * inGap true); tvChannel is the TV channel number it falls in (using the scene's channel width) or null.
+ * inGap true); an extra receiver's entry carries txOf, the link whose transmitter it hears; tvChannel is the TV channel number it falls in (using the scene's channel width) or null.
  */
 export function projectFrequencies(scene) {
   const w = tvWidthOf(scene), out = [];
-  const add = (source, id, name, kind, freqMHz, bandwidthKHz) => {
+  const add = (source, id, name, kind, freqMHz, bandwidthKHz, txOf) => {
     if (!Number.isFinite(freqMHz) || !(freqMHz > 0)) return;
     const x = freqToX(freqMHz), ch = tvChannelOf(freqMHz, w);
-    out.push({ source, id, name: name || id, kind, freqMHz, bandwidthKHz, x, inGap: x === null, tvChannel: ch ? ch.n : null, segment: segmentAt(freqMHz) });
+    out.push({ source, id, name: name || id, kind, freqMHz, bandwidthKHz, x, inGap: x === null, tvChannel: ch ? ch.n : null, segment: segmentAt(freqMHz), ...(txOf !== undefined ? { txOf } : {}) });
   };
-  for (const l of (scene && scene.links) || []) add('link', l.id, l.name, l.kind, l.freqMHz, 200);
+  for (const l of (scene && scene.links) || []) add('link', l.id, l.name, l.kind, l.freqMHz, 200, l.txOf);
   for (const t of (scene && scene.imd && scene.imd.transmitters) || []) add('imd', t.id, t.name, 'imd', t.freqMHz, 200);
   for (const n of (scene && scene.noiseSources) || []) if (n && Number.isFinite(n.freqMHz) && n.enabled !== false) add('noise', n.id, n.name, n.kind, n.freqMHz, n.bwKHz);
   return out;
 }
-/** overlappingFrequencies(list, minSeparationKHz = 200) -> pairs of project frequencies closer than the separation (a coordination hint, not a check). */
+/** overlappingFrequencies(list, minSeparationKHz = 200) -> pairs of project frequencies closer than the separation (a coordination hint, not a check). Receivers of one transmitter do not clash with it or each other. */
 export function overlappingFrequencies(list, minSeparationKHz = 200) {
-  const out = [];
+  const out = [], carrier = (p) => p.txOf ?? p.id;
   for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
     const d = Math.abs(list[i].freqMHz - list[j].freqMHz) * 1000;
+    if (carrier(list[i]) === carrier(list[j])) continue;
     if (d < minSeparationKHz && list[i].source !== 'noise' && list[j].source !== 'noise') out.push({ a: list[i].id, b: list[j].id, separationKHz: d });
   }
   return out;

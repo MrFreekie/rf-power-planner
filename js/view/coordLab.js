@@ -23,11 +23,11 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const r6 = (v) => Math.round(v * 1e6) / 1e6;
 const snap = (f) => r6(Math.round((f * 1000) / SNAP_KHZ) * SNAP_KHZ / 1000);
 
-/** Items of the working set from the project: links and Intermod transmitters with a frequency. */
+/** Items of the working set from the project: links and Intermod transmitters with a frequency (an extra receiver hears its primary's carrier, so it adds no channel). */
 export function workFromScene(scene) {
   const out = []; let n = 0;
   for (const p of projectFrequencies(scene || {})) {
-    if (p.source === 'noise' || out.length >= MAX_ITEMS) continue;
+    if (p.source === 'noise' || p.txOf !== undefined || out.length >= MAX_ITEMS) continue;
     out.push({ key: `w${n++}`, id: p.id, name: p.name, kind: p.kind === 'iem' ? 'iem' : 'mic', freqMHz: p.freqMHz, locked: false });
   }
   return out;

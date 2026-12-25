@@ -177,6 +177,12 @@ test('room walls enclose the stage', () => {
   const xs = s.reflectors.filter((r) => ids.includes(r.id)).flatMap((r) => [r.p1.x, r.p2.x]);
   near(-Math.min(...xs), Math.max(...xs) - s.stage.width, 1e-9, 'same gap on each side of the stage');
   assert.ok(Math.min(...xs) < 0 && Math.max(...xs) > s.stage.width);
+  const ys = s.reflectors.filter((r) => ids.includes(r.id)).flatMap((r) => [r.p1.y, r.p2.y]), t = s.reflectors.find((r) => r.id === ids[0]).thicknessM;
+  near(Math.min(...ys), -t / 2, 1e-9, 'the back wall stands flush behind the stage, not a stage depth away');
+  assert.equal(Math.max(...ys), 25);
+  st.update((d) => { d.stage.depth = 40; });
+  const deep = A.addRoomWalls(st), front = st.getScene().reflectors.find((r) => r.id === deep[1]);
+  assert.equal(front.p1.y, 50, 'the front wall clears a stage deeper than 25 m');
 });
 
 test('a bodypack takes its diversity antenna B along when its person moves', () => {

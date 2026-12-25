@@ -10,7 +10,7 @@ import { startWalk, stopWalk } from './walk.js';
 import { effectiveAntennaB } from './model/diversity.js';
 import { migrateScene, validateScene, createDefaultScene, createDefaultLink, defaultDiversity, syncBranches, createChainItem, createChainItemFromPreset, createReflector, createBranch, createZone, createPlatform, STAGE_LIMITS, PLATFORM_LIMITS, PLATFORM_MATERIALS, createImdTransmitter, defaultImdTransmitters, newId, SCENE_LIMITS } from './model/scene.js';
 import { applyFmPreset } from './model/fm-presets.js';
-import { DEFAULT_MIC_OFFSET, DEFAULT_IEM_OFFSET, PEOPLE_LIMITS, PERSON_ROLES, PERSON_COLOURS, createPerson, personLinkName, extraLinkName, personPackPositions, offsetFromPack, linkOwners, prunePeople } from './model/people.js';
+import { DEFAULT_MIC_OFFSET, DEFAULT_IEM_OFFSET, PEOPLE_LIMITS, PERSON_ROLES, PERSON_COLOURS, createPerson, personLinkName, extraLinkName, personPackPositions, offsetFromPack, packOffset, linkOwners, prunePeople } from './model/people.js';
 import { validateVenue } from './model/venue-underlay.js';
 import { SURFACES, ANTENNAS, RING_TYPES, GROUND_PLANE_GAIN_DBI, allowedPolarisations, defaultPolarisation, ANTENNA_CONTACT_LOSS_DB, ANTENNA_DAMPNESS_LOSS_DB } from './model/library.js';
 
@@ -174,16 +174,17 @@ export function addReflector(store, reflector = {}) {
 
 /**
  * Add the four walls of a rectangular room as reflectors: back (behind the stage), front (past the audience), left and right.
- * The box is centred on the stage (which spans x = 0 to its width) and runs from the back of the stage (y = -stage depth) to `depthM` in front of it. Skips the lot when it would pass the reflector limit.
+ * The box is centred on the stage (x = 0 to its width, y = 0 at the back to its depth at the front edge). The back wall's inner face is flush with the back of the
+ * stage; the front wall is at y = `depthM`, by default 25 m or 10 m past the front edge, whichever is further. Skips the lot when it would pass the reflector limit.
  * Returns the new ids ([] when nothing was added).
  */
 export function addRoomWalls(store, { material = 'concrete', widthM, depthM, heightM = 8, thicknessM = 0.2 } = {}) {
   const ids = [];
   store.update((d) => {
     if (d.reflectors.length + 4 > SCENE_LIMITS.maxReflectors) return;
-    const st = d.stage || {}, back = -(Number.isFinite(st.depth) ? st.depth : 0);
+    const st = d.stage || {}, back = -thicknessM / 2;
     const w = Number.isFinite(widthM) ? widthM : Math.max(20, (Number.isFinite(st.width) ? st.width : 0) + 10);
-    const front = Number.isFinite(depthM) ? depthM : 25, mid = (Number.isFinite(st.width) ? st.width : 0) / 2, xl = mid - w / 2, xr = mid + w / 2;
+    const front = Number.isFinite(depthM) ? depthM : Math.max(25, (Number.isFinite(st.depth) ? st.depth : 0) + 10), mid = (Number.isFinite(st.width) ? st.width : 0) / 2, xl = mid - w / 2, xr = mid + w / 2;
     const base = { material, zMin: 0, zMax: heightM, thicknessM };
     for (const [name, p1, p2] of [['Back wall', { x: xl, y: back }, { x: xr, y: back }], ['Front wall', { x: xl, y: front }, { x: xr, y: front }], ['Left wall', { x: xl, y: back }, { x: xl, y: front }], ['Right wall', { x: xr, y: back }, { x: xr, y: front }]]) {
       const r = createReflector({ ...base, name, p1, p2 }); d.reflectors.push(r); ids.push(r.id);
@@ -955,11 +956,6 @@ function dropExtra(p, linkId, d) {
 }
 
 /** Pack offset of an absolute pack position, clamped to the validator limits (+-10 m, 0 to 5 m high) so a saved scene always loads. */
-function packOffset(person, here) {
-  const o = offsetFromPack(person, here), [lo, hi] = PEOPLE_LIMITS.offsetM, [zl, zh] = PEOPLE_LIMITS.heightM;
-  const c = (v, a, b) => Math.min(b, Math.max(a, Number.isFinite(v) ? v : 0));
-  return { dx: c(o.dx, lo, hi), dy: c(o.dy, lo, hi), dz: c(o.dz, zl, zh) };
-}
 const clampCoord = (v) => Math.min(PEOPLE_LIMITS.coord[1], Math.max(PEOPLE_LIMITS.coord[0], v));
 
 const NEAR_PERSON_M = 1.5;

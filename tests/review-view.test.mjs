@@ -249,6 +249,26 @@ test('a field picture skipped by the rate limit is redrawn afterwards', async ()
   rip.destroy();
 });
 
+test('side-view ripples pulse at both diversity antennas, on the slice where each is drawn', () => {
+  const store = createStore(createDefaultScene()), rip = createRipples({ store }), vp = createViewport();
+  store.update((s) => { const l = s.links[0]; l.rx.diversity.enabled = true; l.rx.diversity.antennaB.pos = { x: l.rx.pos.x, y: l.rx.pos.y, z: l.rx.pos.z + 1.5 }; });
+  rip.settings.on = true; rip.settings.field = false;
+  const scene = store.getScene(), l = scene.links[0], D = Math.hypot(l.rx.pos.x - l.tx.pos.x, l.rx.pos.y - l.tx.pos.y), u = { x: (l.tx.pos.x - l.rx.pos.x) / D, y: (l.tx.pos.y - l.rx.pos.y) / D };
+  const sOf = (p) => (p.x - l.rx.pos.x) * u.x + (p.y - l.rx.pos.y) * u.y, at = (z) => vp.worldToScreen(0, -z), near = (c, p) => Math.abs(c[1] - p.x) < 0.01 && Math.abs(c[2] - p.y) < 0.01;
+  const seen = { a: 0, b: 0 };
+  // the pulse shows only while a ring passes, so step the antennas through a wavelength of rings by moving the transmitter's height
+  for (let i = 0; i < 200; i++) {
+    store.update((s) => { s.links[0].tx.pos.z = 1 + i * 0.05; });
+    const sc = store.getScene(), g = fakeCtx();
+    rip.drawSide(g, th, vp, sc, sc.links[0], { u, D, sTx: D, sRx: 0, sOf }, 800, 600);
+    const arcs = g.calls.filter((c) => c[0] === 'arc' && c[3] >= 5 && c[3] <= 14);
+    if (arcs.some((c) => near(c, at(l.rx.pos.z)))) seen.a++;
+    if (arcs.some((c) => near(c, at(l.rx.pos.z + 1.5)))) seen.b++;
+  }
+  assert.ok(seen.a > 0, 'antenna A pulses'); assert.ok(seen.b > 0, 'antenna B pulses');
+  rip.destroy();
+});
+
 // ---- meters and timeline ---------------------------------------------------------------------------------------------------------------
 test('peak hold falls at a fixed rate however often it is updated', () => {
   let p = peakHold(null, -20, 0, RF_RANGE);

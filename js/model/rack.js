@@ -343,6 +343,7 @@ export function validateRack(scene) {
   if (errors.length) return errors;
   const ids = new Set(), safe = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) && !(v in Object.prototype);
   const num = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10000;
+  const freq = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 100000; // MHz: its own limit, above the 10000 that caps positions and lengths
   const take = (id, p) => { if (!safe(id) || ids.has(id)) errors.push(`${p}.id must be a unique short plain string`); else ids.add(id); };
   rack.antennas.forEach((a, i) => { take(a && a.id, `rack.antennas[${i}]`); if (!isObj(a.pos) || !num(a.pos.x) || !num(a.pos.y) || !num(a.pos.z)) errors.push(`rack.antennas[${i}].pos must be {x,y,z}`); if (!isObj(a.antenna)) errors.push(`rack.antennas[${i}].antenna must be an object`); });
   rack.splitters.forEach((s, i) => { take(s && s.id, `rack.splitters[${i}]`); if (s.type !== 'passive' && s.type !== 'active') errors.push(`rack.splitters[${i}].type must be passive or active`); });
@@ -350,7 +351,7 @@ export function validateRack(scene) {
     take(r && r.id, `rack.receivers[${i}]`);
     if (!Array.isArray(r.channels) || r.channels.length > RACK_LIMITS.maxChannels) errors.push(`rack.receivers[${i}].channels must be an array of at most ${RACK_LIMITS.maxChannels}`);
     else r.channels.forEach((c, j) => { take(c && c.id, `rack.receivers[${i}].channels[${j}]`); if (!safe(c.linkId) && !(rack.byFreq === true && (c.linkId === null || c.linkId === undefined))) errors.push(`rack.receivers[${i}].channels[${j}].linkId invalid`);
-      if (c.freqMHz !== undefined && !(typeof c.freqMHz === 'number' && Number.isFinite(c.freqMHz) && c.freqMHz > 0 && c.freqMHz <= 100000)) errors.push(`rack.receivers[${i}].channels[${j}].freqMHz must be a frequency in MHz`);
+      if (c.freqMHz !== undefined && !freq(c.freqMHz)) errors.push(`rack.receivers[${i}].channels[${j}].freqMHz must be a frequency in MHz`);
       if (c.rx !== undefined && !isObj(c.rx)) errors.push(`rack.receivers[${i}].channels[${j}].rx must be an object`); });
   });
   for (const [k, max] of [['transmitters', RACK_LIMITS.maxTransmitters], ['combiners', RACK_LIMITS.maxCombiners]]) if (rack[k] !== undefined && (!Array.isArray(rack[k]) || rack[k].length > max)) errors.push(`rack.${k} must be an array of at most ${max}`);
@@ -406,7 +407,7 @@ export function validateRack(scene) {
     take(t && t.id, `rack.transmitters[${i}]`);
     if (!Array.isArray(t.channels) || t.channels.length > RACK_LIMITS.maxChannels) errors.push(`rack.transmitters[${i}].channels must be an array of at most ${RACK_LIMITS.maxChannels}`);
     else t.channels.forEach((c, j) => { take(c && c.id, `rack.transmitters[${i}].channels[${j}]`); if (!safe(c.linkId) && !(rack.byFreq === true && (c.linkId === null || c.linkId === undefined))) errors.push(`rack.transmitters[${i}].channels[${j}].linkId invalid`);
-      if (rack.byFreq === true && c.freqMHz !== undefined && !(num(c.freqMHz) && c.freqMHz > 0 && c.freqMHz <= 100000)) errors.push(`rack.transmitters[${i}].channels[${j}].freqMHz invalid`);
+      if (rack.byFreq === true && c.freqMHz !== undefined && !freq(c.freqMHz)) errors.push(`rack.transmitters[${i}].channels[${j}].freqMHz invalid`);
       if (c.isolatorDb !== undefined && !(num(c.isolatorDb) && c.isolatorDb >= 10 && c.isolatorDb <= 60)) errors.push(`rack.transmitters[${i}].channels[${j}].isolatorDb must be 10 to 60`); });
   });
   return errors;

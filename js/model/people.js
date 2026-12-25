@@ -54,6 +54,13 @@ export function offsetFromPack(person, pack) {
   return { dx: x * c + y * s, dy: -x * s + y * c, dz: isNum(pack.z) ? pack.z : 1 };
 }
 
+/** offsetFromPack kept inside PEOPLE_LIMITS: the offset to store, since a scene with a larger one is refused when it is loaded. */
+export function packOffset(person, pack) {
+  const o = offsetFromPack(person, pack), [lo, hi] = PEOPLE_LIMITS.offsetM, [zl, zh] = PEOPLE_LIMITS.heightM;
+  const c = (v, a, b) => Math.min(b, Math.max(a, Number.isFinite(v) ? v : 0));
+  return { dx: c(o.dx, lo, hi), dy: c(o.dy, lo, hi), dz: c(o.dz, zl, zh) };
+}
+
 /** Pack positions of a person ({ mic?: {x,y,z}, iem?: {x,y,z} }), from pos, facingDeg and the offsets. Empty when the person has no position. */
 export function personPackPositions(person) {
   const out = {};

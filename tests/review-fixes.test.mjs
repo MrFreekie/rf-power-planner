@@ -138,11 +138,11 @@ test('setImdFilter with no patch does not throw; updateImdBand caps the name lik
   AA.updateImdBand(st, 0, { name: 'y'.repeat(200) });
   assert.equal(st.getScene().imd.bands[0].name.length, 80);
 });
-test('setReflectorName strips control characters and caps at 80 characters', () => {
+test('setReflectorName strips control characters and caps at the 40 characters a saved scene keeps', () => {
   const sc = createDefaultScene(); sc.reflectors = [{ id: 'r1', name: 'A', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 }, zMin: 0, zMax: 3 }];
   const st = createStore(sc);
   AA.setReflectorName(st, 'r1', `Wall\u0007 ${'z'.repeat(200)}`);
-  const n = st.getScene().reflectors[0].name; assert.equal(n.length, 80); assert.ok(n.startsWith('Wall '));
+  const n = st.getScene().reflectors[0].name; assert.equal(n.length, 40); assert.ok(n.startsWith('Wall '));
 });
 
 // ---- compression ----

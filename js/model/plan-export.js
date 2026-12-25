@@ -53,6 +53,8 @@ export function frequencyPlanRows(scene, results) {
     const res = solved[i], c = conf.get(l.id), ch = tvChannelOf(l.freqMHz, w), notes = [];
     const digital = l.modulation && l.modulation.type === 'digital';
     const bw = digital ? digitalProfile(digitalConfigOf(l)).occupiedBwKHz : analogOccupiedBwKHz();
+    const src = l.txOf !== undefined && links.find((q) => q.id === l.txOf);
+    if (src) notes.push(`Extra receiver for ${clean(src.name)}: no carrier of its own.`);
     if (c && !c.proven && c.reasons.length) notes.push(c.reasons[0]);
     if (res && res.warnings && res.warnings.length) notes.push(clean(res.warnings[0]));
     const o = owners.get(l.id), person = o && peopleById.get(o.personId);
